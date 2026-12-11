@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HK 3D Solar &amp; Sun-Path Shading Analyzer</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/solar.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162032;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --gold: #fbbf24;
+      --danger: #f87171;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+    aside {
+      width: 330px;
+      min-width: 300px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    h1 {
+      font-size: 16px;
+      margin: 0;
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+    input, select {
+      width: 100%;
+      padding: 8px 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 13px;
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button {
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: none;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.9; }
+    .btn-primary { background: var(--accent); color: #0f172a; width: 100%; }
+    .btn-secondary { background: #334155; color: var(--text); font-size: 12px; padding: 6px 8px; text-align: left; }
+    .search-row { display: flex; gap: 6px; }
+    .search-row button { width: auto; padding: 8px 12px; }
+    .search-results {
+      max-height: 160px;
+      overflow-y: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-top: 6px;
+      display: none;
+    }
+    .search-item {
+      padding: 7px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #1e293b;
+    }
+    .search-item:hover { background: #1e293b; }
+    .search-item small { display: block; color: var(--muted); font-size: 11px; }
+    .presets { display: flex; flex-direction: column; gap: 6px; }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); }
+    .checkbox-row input { width: auto; }
+    .status-box {
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 10px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .kpi .k-label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .kpi .k-val { font-size: 20px; font-weight: 700; margin-top: 4px; color: var(--text); }
+    .kpi .k-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .viz-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 1150px) {
+      .viz-grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #334155;
+      color: var(--text);
+    }
+    .badge.sunlit { background: rgba(52, 211, 153, 0.2); color: var(--ok); }
+    .badge.shaded { background: rgba(248, 113, 113, 0.2); color: var(--danger); }
+
+    #map { width: 100%; height: 320px; border-radius: 6px; }
+    canvas { width: 100%; background: #0b1220; border-radius: 6px; display: block; }
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .controls-bar input[type="range"] { width: 130px; padding: 0; }
+    .controls-bar select { width: auto; padding: 4px 8px; font-size: 12px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+    .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  </style>
+</head>
+<body>
+  <aside>
+    <div>
+      <h1>☀ HK 3D Sun-Path Shading</h1>
+      <div class="subtitle">Hong Kong CSDI 3D Buildings + Terrain + CLP FiT</div>
+    </div>
+
+    <div>
+      <label>Search Hong Kong Address / School</label>
+      <div class="search-row">
+        <input id="searchInput" type="text" placeholder="e.g. Princess Alexandra School" />
+        <button class="btn-secondary" id="searchBtn">Find</button>
+      </div>
+      <div id="searchResults" class="search-results"></div>
+    </div>
+
+    <div>
+      <label>Quick Presets</label>
+      <div class="presets">
+        <button class="btn-secondary" data-lat="22.3064" data-lon="114.2345" data-name="Princess Alexandra School (8 Rehab Path)">
+          🏫 Princess Alexandra School (School Wing)
+        </button>
+        <button class="btn-secondary" data-lat="22.3059" data-lon="114.2351" data-name="Princess Alexandra School Hostel (9 Rehab Path)">
+          🏠 Princess Alexandra School (Hostel)
+        </button>
+        <button class="btn-secondary" data-lat="22.3376" data-lon="114.1753" data-name="HKPC Building (Kowloon Tong)">
+          🏢 HKPC Building (78 Tat Chee Ave)
+        </button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Latitude</label>
+        <input id="latInput" type="number" step="0.0001" value="22.3064" />
+      </div>
+      <div>
+        <label>Longitude</label>
+        <input id="lonInput" type="number" step="0.0001" value="114.2345" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Search Radius (m)</label>
+        <input id="radiusInput" type="number" min="100" max="1000" step="50" value="400" />
+      </div>
+      <div>
+        <label>PV Capacity (kWp)</label>
+        <input id="kwInput" type="number" min="1" max="1000" step="1" value="10" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Roof Mount +m</label>
+        <input id="roofOffsetInput" type="number" min="0" max="20" step="0.5" value="1.5" />
+      </div>
+      <div>
+        <label>Manual Elev (mPD)</label>
+        <input id="manualElevInput" type="number" step="1" placeholder="Auto" />
+      </div>
+    </div>
+
+    <label class="checkbox-row">
+      <input id="terrainCheck" type="checkbox" checked />
+      Include surrounding hillside terrain (30m DEM)
+    </label>
+
+    <button id="analyzeBtn" class="btn-primary">Run 3D Shading Analysis</button>
+
+    <div id="statusBox" class="status-box">
+      Click any point on the map or press <b>Run 3D Shading Analysis</b>.
+    </div>
+  </aside>
+
+  <main>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="k-label">Observer Elevation</div>
+        <div class="k-val" id="kpiElev">—</div>
+        <div class="k-sub" id="kpiElevSub">mPD</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Sky View Factor</div>
+        <div class="k-val" id="kpiSvf">—</div>
+        <div class="k-sub">Unobstructed sky dome</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Annual Direct Loss</div>
+        <div class="k-val" id="kpiDirLoss">—</div>
+        <div class="k-sub" id="kpiHoursSub">Avg daily unshaded</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Est. Annual Yield</div>
+        <div class="k-val" id="kpiKwh">—</div>
+        <div class="k-sub" id="kpiYieldLoss">Total loss (dir+diff)</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Est. CLP FiT / Yr</div>
+        <div class="k-val" id="kpiFit">—</div>
+        <div class="k-sub" id="kpiFitSub">@ HK$4/kWh</div>
+      </div>
+    </div>
+
+    <div class="viz-grid">
+      <div class="card">
+        <div class="card-header">
+          <span>1. Interactive Map (Click to Move Pin)</span>
+          <span class="badge" id="sourceBadge">Ready</span>
+        </div>
+        <div id="map"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span>2. 360° Horizon &amp; Sun-Path Shading Chart</span>
+          <div class="legend">
+            <span><i class="dot" style="background:#fbbf24"></i>Unshaded Sun</span>
+            <span><i class="dot" style="background:#f87171"></i>Shaded Sun</span>
+            <span><i class="dot" style="background:#475569"></i>3D Buildings</span>
+            <span><i class="dot" style="background:#166534"></i>Hills</span>
+          </div>
+        </div>
+        <canvas id="sunpathCanvas" width="640" height="320"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span>3. 3D Building Extrusion &amp; Live Shadow Check</span>
+          <span class="badge" id="liveShadeBadge">—</span>
+        </div>
+        <div class="controls-bar">
+          <select id="dateSelect">
+            <option value="6-21">Summer Solstice (Jun 21)</option>
+            <option value="3-20" selected>Equinox (Mar 20)</option>
+            <option value="12-21">Winter Solstice (Dec 21)</option>
+          </select>
+          <span>Time: <b id="timeLabel">12:00</b> HKT</span>
+          <input id="timeSlider" type="range" min="6" max="18.5" step="0.25" value="12" />
+          <span>Yaw:</span>
+          <input id="yawSlider" type="range" min="0" max="360" step="5" value="35" />
+        </div>
+        <canvas id="scene3dCanvas" width="640" height="300"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span>4. Monthly Unshaded Sun Hours &amp; Top Obstructions</span>
+        </div>
+        <canvas id="monthlyCanvas" width="640" height="145"></canvas>
+        <div style="overflow-x:auto; max-height:175px; overflow-y:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Building / Obstruction</th>
+                <th>Azimuth</th>
+                <th>Dist (m)</th>
+                <th>Top (mPD)</th>
+                <th>Angle</th>
+              </tr>
+            </thead>
+            <tbody id="obstructionTbody">
+              <tr><td colspan="5" style="color:var(--muted)">Run analysis to see shading obstructions.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let currentData = null;
+
+    // --- 1. Initialize Leaflet Map ---
+    const map = L.map('map').setView([22.3064, 114.2345], 17);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors | 3D Buildings: HK LandsD CSDI'
+    }).addTo(map);
+
+    let marker = L.marker([22.3064, 114.2345]).addTo(map);
+    let radiusCircle = L.circle([22.3064, 114.2345], { radius: 400, color: '#38bdf8', weight: 1, fillOpacity: 0.04 }).addTo(map);
+    let buildingLayer = L.layerGroup().addTo(map);
+
+    map.on('click', (e) => {
+      document.getElementById('latInput').value = e.latlng.lat.toFixed(6);
+      document.getElementById('lonInput').value = e.latlng.lng.toFixed(6);
+      runAnalysis();
+    });
+
+    // --- 2. Search & Presets ---
+    async function doSearch() {
+      const q = document.getElementById('searchInput').value.trim();
+      if (!q) return;
+      const box = document.getElementById('searchResults');
+      box.style.display = 'block';
+      box.innerHTML = '<div class="search-item">Searching HK LandsD...</div>';
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (!data.results || !data.results.length) {
+          box.innerHTML = '<div class="search-item">No Hong Kong locations found.</div>';
+          return;
+        }
+        box.innerHTML = '';
+        data.results.forEach((item) => {
+          const div = document.createElement('div');
+          div.className = 'search-item';
+          div.innerHTML = `<b>${item.name}</b><small>${item.address || ''} (${item.lat}, ${item.lon})</small>`;
+          div.onclick = () => {
+            document.getElementById('latInput').value = item.lat;
+            document.getElementById('lonInput').value = item.lon;
+            box.style.display = 'none';
+            runAnalysis();
+          };
+          box.appendChild(div);
+        });
+      } catch (err) {
+        box.innerHTML = `<div class="search-item">Search error: ${err.message}</div>`;
+      }
+    }
+
+    document.getElementById('searchBtn').onclick = doSearch;
+    document.getElementById('searchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doSearch();
+    });
+
+    document.querySelectorAll('.presets button').forEach((btn) => {
+      btn.onclick = () => {
+        document.getElementById('latInput').value = btn.dataset.lat;
+        document.getElementById('lonInput').value = btn.dataset.lon;
+        document.getElementById('searchInput').value = btn.dataset.name;
+        runAnalysis();
+      };
+    });
+
+    document.getElementById('analyzeBtn').onclick = runAnalysis;
+
+    // --- 3. Run Analysis ---
+    async function runAnalysis() {
+      const lat = Number(document.getElementById('latInput').value);
+      const lon = Number(document.getElementById('lonInput').value);
+      const radius = Number(document.getElementById('radiusInput').value) || 400;
+      const kw = Number(document.getElementById('kwInput').value) || 10;
+      const roofOffset = Number(document.getElementById('roofOffsetInput').value) || 1.5;
+      const manualElev = document.getElementById('manualElevInput').value;
+      const includeTerrain = document.getElementById('terrainCheck').checked;
+
+      const status = document.getElementById('statusBox');
+      status.innerHTML = 'Querying HK CSDI 3D buildings &amp; terrain DEM...';
+
+      marker.setLatLng([lat, lon]);
+      radiusCircle.setLatLng([lat, lon]).setRadius(radius);
+      map.setView([lat, lon], 16);
+
+      const params = new URLSearchParams({
+        lat, lon, radius, roofOffset, capacityKw: kw, includeTerrain,
+      });
+      if (manualElev !== '') params.set('observerElevation', manualElev);
+
+      try {
+        const res = await fetch(`/api/analyze?${params.toString()}`);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        currentData = data;
+        renderAll(data);
+        status.innerHTML = `Done! Loaded <b>${data.sources.buildingCount}</b> buildings (${data.sources.buildings}) + ${data.sources.terrain}.`;
+      } catch (err) {
+        status.innerHTML = `<span style="color:var(--danger)">Error: ${err.message}</span>`;
+      }
+    }
+
+    // --- 4. Render Dashboard ---
+    function renderAll(data) {
+      // KPIs
+      document.getElementById('kpiElev').textContent = `${data.observerZ} mPD`;
+      document.getElementById('kpiElevSub').textContent = data.containingBuilding
+        ? `Auto roof: ${data.containingBuilding.name}`
+        : `Source: ${data.elevationSource} (ground ${data.groundElevation}m)`;
+
+      document.getElementById('kpiSvf').textContent = `${data.svfPct}%`;
+      document.getElementById('kpiDirLoss').textContent = `${data.shading.annualDirectLossPct}%`;
+      document.getElementById('kpiHoursSub').textContent =
+        `${data.shading.avgDailyUnshadedHours} / ${data.shading.avgDailyPotentialHours} hrs/day`;
+
+      document.getElementById('kpiKwh').textContent = `${data.fit.shadedKwh.toLocaleString()} kWh`;
+      document.getElementById('kpiYieldLoss').textContent = `Total loss: ${data.fit.totalYieldLossPct}% (unshaded ${data.fit.unshadedKwh.toLocaleString()})`;
+
+      document.getElementById('kpiFit').textContent = `HK$${data.fit.shadedRevenueHkd.toLocaleString()}`;
+      document.getElementById('kpiFitSub').textContent = `${data.fit.capacityKw} kWp @ HK$${data.fit.fitRateHkd}/kWh`;
+
+      document.getElementById('sourceBadge').textContent = `${data.sources.buildingCount} buildings`;
+
+      // Map buildings overlay
+      buildingLayer.clearLayers();
+      const cosLat = Math.cos((data.query.lat * Math.PI) / 180);
+      for (const b of data.buildings || []) {
+        const latlngs = b.localRing.map(([x, y]) => [
+          data.query.lat + y / 6371000 * (180 / Math.PI),
+          data.query.lon + x / (6371000 * cosLat) * (180 / Math.PI),
+        ]);
+        const dz = b.topHeight - data.observerZ;
+        let color = '#64748b';
+        if (b.isSelf) color = '#38bdf8';
+        else if (dz > 35) color = '#ef4444';
+        else if (dz > 10) color = '#f59e0b';
+        else if (dz > 0) color = '#eab308';
+
+        L.polygon(latlngs, { color, weight: 1, fillOpacity: b.isSelf ? 0.45 : 0.25 })
+          .bindTooltip(`${b.name}<br>Top: ${b.topHeight} mPD (${dz >= 0 ? '+' : ''}${dz.toFixed(1)}m vs roof)`)
+          .addTo(buildingLayer);
+      }
+
+      // Top obstructions table
+      const tbody = document.getElementById('obstructionTbody');
+      if (!data.topObstructions.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--ok)">No surrounding buildings taller than the target roof!</td></tr>';
+      } else {
+        tbody.innerHTML = data.topObstructions.map((o) => `
+          <tr>
+            <td>${o.name}</td>
+            <td>${o.azimuth}°</td>
+            <td>${o.distance}</td>
+            <td>${o.topHeight}</td>
+            <td style="color:${o.elevationAngle > 25 ? 'var(--danger)' : 'var(--gold)'}"><b>${o.elevationAngle}°</b></td>
+          </tr>
+        `).join('');
+      }
+
+      drawSunPath(data);
+      drawMonthly(data);
+      draw3DScene();
+    }
+
+    // --- 5. Draw 360° Sun-Path & Horizon Shading Canvas ---
+    function drawSunPath(data) {
+      const canvas = document.getElementById('sunpathCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      const pad = { l: 42, r: 16, t: 18, b: 30 };
+      const plotW = W - pad.l - pad.r;
+      const plotH = H - pad.t - pad.b;
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#0b1220';
+      ctx.fillRect(0, 0, W, H);
+
+      const xOf = (az) => pad.l + (az / 360) * plotW;
+      const yOf = (alt) => pad.t + (1 - Math.max(0, Math.min(90, alt)) / 90) * plotH;
+
+      // Grid lines
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      ctx.font = '11px sans-serif';
+      ctx.fillStyle = '#94a3b8';
+
+      for (let alt = 0; alt <= 90; alt += 15) {
+        const y = yOf(alt);
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+        ctx.fillText(`${alt}°`, 8, y + 4);
+      }
+
+      const dirs = [[0,'N'], [45,'NE'], [90,'E'], [135,'SE'], [180,'S'], [225,'SW'], [270,'W'], [315,'NW'], [360,'N']];
+      for (const [az, lbl] of dirs) {
+        const x = xOf(az);
+        ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, H - pad.b); ctx.stroke();
+        ctx.fillText(lbl, x - 8, H - 10);
+      }
+
+      // Terrain horizon fill
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), yOf(0));
+      for (let az = 0; az < 360; az++) {
+        ctx.lineTo(xOf(az), yOf(data.terrainHorizon[az] || 0));
+      }
+      ctx.lineTo(xOf(360), yOf(0));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(22, 101, 52, 0.55)';
+      ctx.fill();
+
+      // Building horizon fill
+      ctx.beginPath();
+      ctx.moveTo(xOf(0), yOf(0));
+      for (let az = 0; az < 360; az++) {
+        ctx.lineTo(xOf(az), yOf(data.buildingHorizon[az] || 0));
+      }
+      ctx.lineTo(xOf(360), yOf(0));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(71, 85, 105, 0.85)';
+      ctx.fill();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Plot Sun Paths (Summer, Equinox, Winter)
+      const paths = [
+        { key: 'summerSolstice', label: 'Jun 21', dash: [] },
+        { key: 'equinox', label: 'Mar 20', dash: [4, 3] },
+        { key: 'winterSolstice', label: 'Dec 21', dash: [2, 2] },
+      ];
+
+      for (const p of paths) {
+        const pts = data.shading.keyDates[p.key].points;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash(p.dash);
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1], b = pts[i];
+          if (Math.abs(b.azimuth - a.azimuth) > 120) continue; // skip 360->0 wrap
+          ctx.beginPath();
+          ctx.moveTo(xOf(a.azimuth), yOf(a.altitude));
+          ctx.lineTo(xOf(b.azimuth), yOf(b.altitude));
+          ctx.strokeStyle = b.shaded ? '#f87171' : '#fbbf24';
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Hour dots & labels
+        for (const pt of pts) {
+          if (Math.abs(pt.hour - Math.round(pt.hour)) < 0.01 && pt.hour % 2 === 0 && pt.hour >= 8 && pt.hour <= 16) {
+            ctx.beginPath();
+            ctx.arc(xOf(pt.azimuth), yOf(pt.altitude), 3, 0, Math.PI * 2);
+            ctx.fillStyle = pt.shaded ? '#f87171' : '#fde68a';
+            ctx.fill();
+          }
+        }
+        // Label near noon
+        const noonPt = pts.find((pt) => Math.abs(pt.hour - 12.5) < 0.15);
+        if (noonPt) {
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '10px sans-serif';
+          ctx.fillText(p.label, xOf(noonPt.azimuth) + 4, yOf(noonPt.altitude) - 5);
+        }
+      }
+    }
+
+    // --- 6. Draw Monthly Bar Chart ---
+    function drawMonthly(data) {
+      const canvas = document.getElementById('monthlyCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      const pad = { l: 34, r: 10, t: 14, b: 22 };
+      const plotW = W - pad.l - pad.r;
+      const plotH = H - pad.t - pad.b;
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#0b1220';
+      ctx.fillRect(0, 0, W, H);
+
+      const maxH = 14;
+      const barW = plotW / 12 - 8;
+      ctx.font = '10px sans-serif';
+
+      data.shading.monthly.forEach((m, idx) => {
+        const x = pad.l + idx * (plotW / 12) + 4;
+        const hPot = (m.potentialHours / maxH) * plotH;
+        const hUn = (m.unshadedHours / maxH) * plotH;
+
+        // Potential (shaded remainder in red)
+        ctx.fillStyle = 'rgba(248, 113, 113, 0.55)';
+        ctx.fillRect(x, pad.t + plotH - hPot, barW, hPot);
+
+        // Unshaded in gold
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(x, pad.t + plotH - hUn, barW, hUn);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(m.label, x + 2, H - 6);
+      });
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('14h', 4, pad.t + 6);
+      ctx.fillText('7h', 8, pad.t + plotH / 2 + 4);
+      ctx.fillText('0h', 8, pad.t + plotH);
+    }
+
+    // --- 7. Interactive 3D Isometric Extrusion & Shadow Viewer ---
+    function draw3DScene() {
+      const canvas = document.getElementById('scene3dCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#0b1220';
+      ctx.fillRect(0, 0, W, H);
+
+      if (!currentData) return;
+
+      const [mStr, dStr] = document.getElementById('dateSelect').value.split('-');
+      const hour = Number(document.getElementById('timeSlider').value);
+      const yawDeg = Number(document.getElementById('yawSlider').value);
+
+      const hh = Math.floor(hour);
+      const mm = Math.round((hour - hh) * 60);
+      document.getElementById('timeLabel').textContent =
+        `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+
+      const pos = HKSolar.getSolarPosition(
+        currentData.query.lat,
+        currentData.query.lon,
+        2026,
+        Number(mStr),
+        Number(dStr),
+        hour,
+        8
+      );
+
+      const azBin = ((Math.floor(pos.azimuth) % 360) + 360) % 360;
+      const horizElev = currentData.totalHorizon[azBin] || 0;
+      const isNight = pos.altitude <= 0;
+      const isShaded = !isNight && pos.altitude <= horizElev;
+
+      const badge = document.getElementById('liveShadeBadge');
+      if (isNight) {
+        badge.textContent = 'NIGHT (Below Horizon)';
+        badge.className = 'badge';
+      } else if (isShaded) {
+        badge.textContent = `SHADED (Sun ${pos.altitude.toFixed(1)}° ≤ Horizon ${horizElev.toFixed(1)}°)`;
+        badge.className = 'badge shaded';
+      } else {
+        badge.textContent = `SUNLIT (Sun ${pos.altitude.toFixed(1)}° > Horizon ${horizElev.toFixed(1)}°)`;
+        badge.className = 'badge sunlit';
+      }
+
+      // Isometric projection helpers
+      const yaw = (yawDeg * Math.PI) / 180;
+      const pitch = (35 * Math.PI) / 180;
+      const scale = Math.min(W, H) / (currentData.query.radius * 1.45);
+      const baseZ = Math.min(currentData.groundElevation, currentData.observerZ - 15);
+
+      function project(x, y, z) {
+        const rx = x * Math.cos(yaw) - y * Math.sin(yaw);
+        const ry = x * Math.sin(yaw) + y * Math.cos(yaw);
+        const sx = W / 2 + rx * scale;
+        const sy = H * 0.62 - ry * Math.sin(pitch) * scale - (z - baseZ) * Math.cos(pitch) * scale * 1.15;
+        return [sx, sy, ry];
+      }
+
+      // Draw ground compass ring
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let a = 0; a <= 360; a += 10) {
+        const rad = (a * Math.PI) / 180;
+        const [sx, sy] = project(Math.sin(rad) * 200, Math.cos(rad) * 200, baseZ);
+        if (a === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+
+      // North arrow
+      const [nx, ny] = project(0, 220, baseZ);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('N', nx - 4, ny);
+
+      // Sort buildings back-to-front by rotated depth
+      const bList = (currentData.buildings || [])
+        .map((b) => {
+          let cx = 0, cy = 0;
+          for (const [x, y] of b.localRing) { cx += x; cy += y; }
+          cx /= b.localRing.length; cy /= b.localRing.length;
+          const depth = cx * Math.sin(yaw) + cy * Math.cos(yaw);
+          return { b, depth };
+        })
+        .sort((a, b) => b.depth - a.depth);
+
+      // Draw buildings
+      for (const { b } of bList) {
+        const ring = b.localRing;
+        const zBot = Math.max(baseZ, b.baseHeight || baseZ);
+        const zTop = Math.max(zBot + 3, b.topHeight);
+
+        const botPts = ring.map(([x, y]) => project(x, y, zBot));
+        const topPts = ring.map(([x, y]) => project(x, y, zTop));
+
+        // Walls
+        ctx.fillStyle = b.isSelf ? 'rgba(56, 189, 248, 0.35)' : 'rgba(71, 85, 105, 0.55)';
+        ctx.strokeStyle = b.isSelf ? '#38bdf8' : '#334155';
+        ctx.lineWidth = 0.8;
+        for (let i = 0; i < ring.length; i++) {
+          const j = (i + 1) % ring.length;
+          ctx.beginPath();
+          ctx.moveTo(botPts[i][0], botPts[i][1]);
+          ctx.lineTo(botPts[j][0], botPts[j][1]);
+          ctx.lineTo(topPts[j][0], topPts[j][1]);
+          ctx.lineTo(topPts[i][0], topPts[i][1]);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Roof cap
+        const dz = b.topHeight - currentData.observerZ;
+        ctx.beginPath();
+        topPts.forEach(([sx, sy], i) => (i === 0 ? ctx.moveTo(sx, sy) : ctx.lineTo(sx, sy)));
+        ctx.closePath();
+        ctx.fillStyle = b.isSelf
+          ? 'rgba(56, 189, 248, 0.7)'
+          : dz > 20
+          ? 'rgba(239, 68, 68, 0.55)'
+          : dz > 0
+          ? 'rgba(245, 158, 11, 0.5)'
+          : 'rgba(100, 116, 139, 0.45)';
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Draw observer target point + live sun ray
+      const [ox, oy] = project(0, 0, currentData.observerZ);
+      if (!isNight) {
+        const azRad = (pos.azimuth * Math.PI) / 180;
+        const altRad = (pos.altitude * Math.PI) / 180;
+        const rayLen = 260;
+        const sx = Math.sin(azRad) * Math.cos(altRad) * rayLen;
+        const sy = Math.cos(azRad) * Math.cos(altRad) * rayLen;
+        const sz = currentData.observerZ + Math.sin(altRad) * rayLen;
+        const [sunX, sunY] = project(sx, sy, sz);
+
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.lineTo(sunX, sunY);
+        ctx.strokeStyle = isShaded ? '#f87171' : '#fbbf24';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash(isShaded ? [5, 4] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 6, 0, Math.PI * 2);
+        ctx.fillStyle = isShaded ? '#f87171' : '#fbbf24';
+        ctx.fill();
+      }
+
+      // Observer pin
+      ctx.beginPath();
+      ctx.arc(ox, oy, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    document.getElementById('dateSelect').onchange = draw3DScene;
+    document.getElementById('timeSlider').oninput = draw3DScene;
+    document.getElementById('yawSlider').oninput = draw3DScene;
+
+    // Auto-run on initial load for Princess Alexandra School
+    runAnalysis();
+  </script>
+</body>
+</html>
