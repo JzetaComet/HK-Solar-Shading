@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Hong Kong 3D building and terrain solar shading analyzer using LandsD CSDI 3D footprints, HKO King's Park 2025 daily bright sunshine hours, and 2022 Feed-in Tariff (FiT) billing." />
   <title>HK 3D Solar &amp; Sun-Path Shading Analyzer</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -31,8 +32,8 @@
       overflow: hidden;
     }
     aside {
-      width: 330px;
-      min-width: 300px;
+      width: 340px;
+      min-width: 310px;
       background: var(--panel);
       border-right: 1px solid var(--border);
       padding: 16px;
@@ -40,6 +41,10 @@
       display: flex;
       flex-direction: column;
       gap: 14px;
+    }
+    @media (max-width: 860px) {
+      body { flex-direction: column; height: auto; overflow: auto; }
+      aside { width: 100%; min-width: 0; border-right: none; border-bottom: 1px solid var(--border); }
     }
     h1 {
       font-size: 16px;
@@ -59,8 +64,9 @@
       border-radius: 6px;
       color: var(--text);
       font-size: 13px;
+      transition: border-color 0.15s ease;
     }
-    input:focus { outline: none; border-color: var(--accent); }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     button {
       padding: 9px 12px;
@@ -69,9 +75,9 @@
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
-      transition: opacity 0.15s;
+      transition: opacity 0.15s, background-color 0.15s;
     }
-    button:hover { opacity: 0.9; }
+    button:hover { opacity: 0.92; }
     .btn-primary { background: var(--accent); color: #0f172a; width: 100%; }
     .btn-secondary { background: #334155; color: var(--text); font-size: 12px; padding: 6px 8px; text-align: left; }
     .search-row { display: flex; gap: 6px; }
@@ -94,7 +100,7 @@
     .search-item:hover { background: #1e293b; }
     .search-item small { display: block; color: var(--muted); font-size: 11px; }
     .presets { display: flex; flex-direction: column; gap: 6px; }
-    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); text-transform: none; letter-spacing: 0; }
     .checkbox-row input { width: auto; }
     .status-box {
       font-size: 12px;
@@ -103,6 +109,50 @@
       background: var(--panel-alt);
       border: 1px solid var(--border);
       color: var(--muted);
+      line-height: 1.45;
+    }
+    .pv-config-box {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .capacity-summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding-top: 6px;
+      border-top: 1px solid rgba(51, 65, 85, 0.7);
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .capacity-summary strong { color: var(--text); font-size: 13px; }
+    .tier-tag {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .tier-tag.over-limit {
+      background: rgba(251, 191, 36, 0.18);
+      color: var(--gold);
+    }
+    .warning-note {
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--gold);
+      background: rgba(251, 191, 36, 0.1);
+      border: 1px solid rgba(251, 191, 36, 0.32);
+      border-radius: 6px;
+      padding: 7px 9px;
+      display: none;
     }
 
     main {
@@ -187,11 +237,11 @@
   <aside>
     <div>
       <h1>☀ HK 3D Sun-Path Shading</h1>
-      <div class="subtitle">Hong Kong CSDI 3D Buildings + Terrain + CLP FiT</div>
+      <div class="subtitle">HK CSDI 3D Buildings · HKO 2025 Sunshine · FiT</div>
     </div>
 
     <div>
-      <label>Search Hong Kong Address / School</label>
+      <label for="searchInput">Search Hong Kong Address / School</label>
       <div class="search-row">
         <input id="searchInput" type="text" placeholder="e.g. Princess Alexandra School" />
         <button class="btn-secondary" id="searchBtn">Find</button>
@@ -202,13 +252,13 @@
     <div>
       <label>Quick Presets</label>
       <div class="presets">
-        <button class="btn-secondary" data-lat="22.3064" data-lon="114.2345" data-name="Princess Alexandra School (8 Rehab Path)">
+        <button class="btn-secondary" id="presetSchoolWing" data-lat="22.3064" data-lon="114.2345" data-name="Princess Alexandra School (8 Rehab Path)">
           🏫 Princess Alexandra School (School Wing)
         </button>
-        <button class="btn-secondary" data-lat="22.3059" data-lon="114.2351" data-name="Princess Alexandra School Hostel (9 Rehab Path)">
+        <button class="btn-secondary" id="presetHostel" data-lat="22.3059" data-lon="114.2351" data-name="Princess Alexandra School Hostel (9 Rehab Path)">
           🏠 Princess Alexandra School (Hostel)
         </button>
-        <button class="btn-secondary" data-lat="22.3376" data-lon="114.1753" data-name="HKPC Building (Kowloon Tong)">
+        <button class="btn-secondary" id="presetHkpc" data-lat="22.3376" data-lon="114.1753" data-name="HKPC Building (Kowloon Tong)">
           🏢 HKPC Building (78 Tat Chee Ave)
         </button>
       </div>
@@ -216,38 +266,50 @@
 
     <div class="row">
       <div>
-        <label>Latitude</label>
+        <label for="latInput">Latitude</label>
         <input id="latInput" type="number" step="0.0001" value="22.3064" />
       </div>
       <div>
-        <label>Longitude</label>
+        <label for="lonInput">Longitude</label>
         <input id="lonInput" type="number" step="0.0001" value="114.2345" />
       </div>
     </div>
 
+    <div class="pv-config-box">
+      <div class="row">
+        <div>
+          <label for="panelWattInput">单块板功率 (W)</label>
+          <input id="panelWattInput" type="number" min="1" step="any" value="500" />
+        </div>
+        <div>
+          <label for="panelCountInput">太阳能板个数</label>
+          <input id="panelCountInput" type="number" min="1" step="1" value="20" />
+        </div>
+      </div>
+      <div class="capacity-summary">
+        <span>系统总容量: <strong id="calcCapacityLabel">10 kW</strong></span>
+        <span class="tier-tag" id="calcFitBadge">HK$4/kWh (≤ 10 kW)</span>
+      </div>
+      <div id="sidebarFitWarning" class="warning-note"></div>
+    </div>
+
     <div class="row">
       <div>
-        <label>Search Radius (m)</label>
+        <label for="radiusInput">Search Radius (m)</label>
         <input id="radiusInput" type="number" min="100" max="1000" step="50" value="400" />
       </div>
       <div>
-        <label>PV Capacity (kWp)</label>
-        <input id="kwInput" type="number" min="1" max="1000" step="1" value="10" />
-      </div>
-    </div>
-
-    <div class="row">
-      <div>
-        <label>Roof Mount +m</label>
+        <label for="roofOffsetInput">Roof Mount +m</label>
         <input id="roofOffsetInput" type="number" min="0" max="20" step="0.5" value="1.5" />
       </div>
-      <div>
-        <label>Manual Elev (mPD)</label>
-        <input id="manualElevInput" type="number" step="1" placeholder="Auto" />
-      </div>
     </div>
 
-    <label class="checkbox-row">
+    <div>
+      <label for="manualElevInput">Manual Elev (mPD)</label>
+      <input id="manualElevInput" type="number" step="1" placeholder="Auto (detect from 3D building roof)" />
+    </div>
+
+    <label class="checkbox-row" for="terrainCheck">
       <input id="terrainCheck" type="checkbox" checked />
       Include surrounding hillside terrain (30m DEM)
     </label>
@@ -272,21 +334,23 @@
         <div class="k-sub">Unobstructed sky dome</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Annual Direct Loss</div>
+        <div class="k-label">2025 Sunshine Loss</div>
         <div class="k-val" id="kpiDirLoss">—</div>
-        <div class="k-sub" id="kpiHoursSub">Avg daily unshaded</div>
+        <div class="k-sub" id="kpiHoursSub">HKO King's Park 2025</div>
       </div>
       <div class="kpi">
         <div class="k-label">Est. Annual Yield</div>
         <div class="k-val" id="kpiKwh">—</div>
-        <div class="k-sub" id="kpiYieldLoss">Total loss (dir+diff)</div>
+        <div class="k-sub" id="kpiYieldLoss">2025 sunshine baseline</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Est. CLP FiT / Yr</div>
+        <div class="k-label">上网电价收益 / Yr</div>
         <div class="k-val" id="kpiFit">—</div>
         <div class="k-sub" id="kpiFitSub">@ HK$4/kWh</div>
       </div>
     </div>
+
+    <div id="mainFitWarning" class="warning-note"></div>
 
     <div class="viz-grid">
       <div class="card">
@@ -299,7 +363,7 @@
 
       <div class="card">
         <div class="card-header">
-          <span>2. 360° Horizon &amp; Sun-Path Shading Chart</span>
+          <span>2. 360° Horizon &amp; 2025 Sun-Path Shading Chart</span>
           <div class="legend">
             <span><i class="dot" style="background:#fbbf24"></i>Unshaded Sun</span>
             <span><i class="dot" style="background:#f87171"></i>Shaded Sun</span>
@@ -331,9 +395,13 @@
 
       <div class="card">
         <div class="card-header">
-          <span>4. Monthly Unshaded Sun Hours &amp; Top Obstructions</span>
+          <span>4. 2025 HKO Monthly Bright Sunshine (hrs) &amp; Obstructions</span>
+          <div class="legend">
+            <span><i class="dot" style="background:#fbbf24"></i>Effective Hrs</span>
+            <span><i class="dot" style="background:rgba(248,113,113,0.65)"></i>Shaded Hrs</span>
+          </div>
         </div>
-        <canvas id="monthlyCanvas" width="640" height="145"></canvas>
+        <canvas id="monthlyCanvas" width="640" height="150"></canvas>
         <div style="overflow-x:auto; max-height:175px; overflow-y:auto;">
           <table>
             <thead>
@@ -357,11 +425,24 @@
   <script>
     let currentData = null;
 
+    function escapeHtml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatKw(kw) {
+      return Number.isInteger(kw) ? String(kw) : kw.toFixed(2).replace(/\.?0+$/, '');
+    }
+
     // --- 1. Initialize Leaflet Map ---
     const map = L.map('map').setView([22.3064, 114.2345], 17);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors | 3D Buildings: HK LandsD CSDI'
+      attribution: '&copy; OpenStreetMap contributors | 3D Buildings: HK LandsD CSDI | Sunshine: HKO King\'s Park 2025'
     }).addTo(map);
 
     let marker = L.marker([22.3064, 114.2345]).addTo(map);
@@ -374,7 +455,75 @@
       runAnalysis();
     });
 
-    // --- 2. Search & Presets ---
+    // --- 2. PV Panel Inputs & Live Capacity / FiT Preview ---
+    function getPanelSpecFromInputs() {
+      const panelWattRaw = document.getElementById('panelWattInput').value;
+      const panelCountRaw = document.getElementById('panelCountInput').value;
+      return HKSolar.calculateSystemCapacityKw({
+        panelWatt: panelWattRaw,
+        panelCount: panelCountRaw,
+      });
+    }
+
+    function renderFitKpisAndWarnings(fit) {
+      document.getElementById('kpiKwh').textContent = `${fit.shadedKwh.toLocaleString()} kWh`;
+      document.getElementById('kpiYieldLoss').textContent =
+        `无遮挡 ${fit.unshadedKwh.toLocaleString()} kWh (${fit.effectiveSunshineHours}h 有效日照)`;
+
+      document.getElementById('kpiFit').textContent = `HK$${fit.shadedRevenueHkd.toLocaleString()}`;
+      const specText =
+        fit.panelWatt !== null && fit.panelCount !== null
+          ? `${fit.panelWatt}W × ${fit.panelCount} (${formatKw(fit.capacityKw)} kW)`
+          : `${formatKw(fit.capacityKw)} kW`;
+      document.getElementById('kpiFitSub').textContent =
+        `${specText} @ HK$${fit.fitRateHkd}/kWh`;
+
+      const mainWarn = document.getElementById('mainFitWarning');
+      if (fit.exceedsMaxCapacity && fit.warning) {
+        mainWarn.style.display = 'block';
+        mainWarn.textContent = `⚠ ${fit.warning}`;
+      } else {
+        mainWarn.style.display = 'none';
+        mainWarn.textContent = '';
+      }
+    }
+
+    function updateCapacityPreview() {
+      const spec = getPanelSpecFromInputs();
+      const fitInfo = HKSolar.getFiTRate(spec.capacityKw);
+
+      document.getElementById('calcCapacityLabel').textContent = `${formatKw(spec.capacityKw)} kW`;
+      const badge = document.getElementById('calcFitBadge');
+      badge.textContent = `HK$${fitInfo.fitRateHkd}/kWh (${fitInfo.fitTierLabel})`;
+      badge.className = fitInfo.exceedsMaxCapacity ? 'tier-tag over-limit' : 'tier-tag';
+
+      const sideWarn = document.getElementById('sidebarFitWarning');
+      if (fitInfo.exceedsMaxCapacity && fitInfo.warning) {
+        sideWarn.style.display = 'block';
+        sideWarn.textContent = `⚠ ${fitInfo.warning}`;
+      } else {
+        sideWarn.style.display = 'none';
+        sideWarn.textContent = '';
+      }
+
+      if (currentData && currentData.shading) {
+        const updatedFit = HKSolar.estimateFiTImpact({
+          panelWatt: spec.panelWatt,
+          panelCount: spec.panelCount,
+          shading: currentData.shading,
+        });
+        currentData.fit = updatedFit;
+        currentData.query.panelWatt = spec.panelWatt;
+        currentData.query.panelCount = spec.panelCount;
+        currentData.query.capacityKw = spec.capacityKw;
+        renderFitKpisAndWarnings(updatedFit);
+      }
+    }
+
+    document.getElementById('panelWattInput').addEventListener('input', updateCapacityPreview);
+    document.getElementById('panelCountInput').addEventListener('input', updateCapacityPreview);
+
+    // --- 3. Search & Presets ---
     async function doSearch() {
       const q = document.getElementById('searchInput').value.trim();
       if (!q) return;
@@ -392,7 +541,7 @@
         data.results.forEach((item) => {
           const div = document.createElement('div');
           div.className = 'search-item';
-          div.innerHTML = `<b>${item.name}</b><small>${item.address || ''} (${item.lat}, ${item.lon})</small>`;
+          div.innerHTML = `<b>${escapeHtml(item.name)}</b><small>${escapeHtml(item.address || '')} (${item.lat}, ${item.lon})</small>`;
           div.onclick = () => {
             document.getElementById('latInput').value = item.lat;
             document.getElementById('lonInput').value = item.lon;
@@ -402,7 +551,7 @@
           box.appendChild(div);
         });
       } catch (err) {
-        box.innerHTML = `<div class="search-item">Search error: ${err.message}</div>`;
+        box.innerHTML = `<div class="search-item">Search error: ${escapeHtml(err.message)}</div>`;
       }
     }
 
@@ -422,25 +571,33 @@
 
     document.getElementById('analyzeBtn').onclick = runAnalysis;
 
-    // --- 3. Run Analysis ---
+    // --- 4. Run Analysis ---
     async function runAnalysis() {
       const lat = Number(document.getElementById('latInput').value);
       const lon = Number(document.getElementById('lonInput').value);
       const radius = Number(document.getElementById('radiusInput').value) || 400;
-      const kw = Number(document.getElementById('kwInput').value) || 10;
-      const roofOffset = Number(document.getElementById('roofOffsetInput').value) || 1.5;
+      const spec = getPanelSpecFromInputs();
+      const rawRoof = document.getElementById('roofOffsetInput').value;
+      const roofOffset =
+        rawRoof !== '' && Number.isFinite(Number(rawRoof)) ? Number(rawRoof) : 1.5;
       const manualElev = document.getElementById('manualElevInput').value;
       const includeTerrain = document.getElementById('terrainCheck').checked;
 
       const status = document.getElementById('statusBox');
-      status.innerHTML = 'Querying HK CSDI 3D buildings &amp; terrain DEM...';
+      status.innerHTML = 'Querying HK CSDI 3D buildings, DEM &amp; HKO 2025 sunshine data...';
 
       marker.setLatLng([lat, lon]);
       radiusCircle.setLatLng([lat, lon]).setRadius(radius);
       map.setView([lat, lon], 16);
 
       const params = new URLSearchParams({
-        lat, lon, radius, roofOffset, capacityKw: kw, includeTerrain,
+        lat,
+        lon,
+        radius,
+        roofOffset,
+        panelWatt: spec.panelWatt,
+        panelCount: spec.panelCount,
+        includeTerrain,
       });
       if (manualElev !== '') params.set('observerElevation', manualElev);
 
@@ -450,13 +607,15 @@
         if (data.error) throw new Error(data.error);
         currentData = data;
         renderAll(data);
-        status.innerHTML = `Done! Loaded <b>${data.sources.buildingCount}</b> buildings (${data.sources.buildings}) + ${data.sources.terrain}.`;
+        status.innerHTML =
+          `Done! Loaded <b>${data.sources.buildingCount}</b> buildings (${escapeHtml(data.sources.buildings)}) + ` +
+          `${escapeHtml(data.sources.terrain)} + <b>${escapeHtml(data.sources.sunshine || 'HKO 2025')}</b>.`;
       } catch (err) {
-        status.innerHTML = `<span style="color:var(--danger)">Error: ${err.message}</span>`;
+        status.innerHTML = `<span style="color:var(--danger)">Error: ${escapeHtml(err.message)}</span>`;
       }
     }
 
-    // --- 4. Render Dashboard ---
+    // --- 5. Render Dashboard ---
     function renderAll(data) {
       // KPIs
       document.getElementById('kpiElev').textContent = `${data.observerZ} mPD`;
@@ -467,13 +626,9 @@
       document.getElementById('kpiSvf').textContent = `${data.svfPct}%`;
       document.getElementById('kpiDirLoss').textContent = `${data.shading.annualDirectLossPct}%`;
       document.getElementById('kpiHoursSub').textContent =
-        `${data.shading.avgDailyUnshadedHours} / ${data.shading.avgDailyPotentialHours} hrs/day`;
+        `${data.shading.annualUnshadedHours} / ${data.shading.annualBaselineHours} hrs (avg ${data.shading.avgDailyUnshadedHours}h/d)`;
 
-      document.getElementById('kpiKwh').textContent = `${data.fit.shadedKwh.toLocaleString()} kWh`;
-      document.getElementById('kpiYieldLoss').textContent = `Total loss: ${data.fit.totalYieldLossPct}% (unshaded ${data.fit.unshadedKwh.toLocaleString()})`;
-
-      document.getElementById('kpiFit').textContent = `HK$${data.fit.shadedRevenueHkd.toLocaleString()}`;
-      document.getElementById('kpiFitSub').textContent = `${data.fit.capacityKw} kWp @ HK$${data.fit.fitRateHkd}/kWh`;
+      renderFitKpisAndWarnings(data.fit);
 
       document.getElementById('sourceBadge').textContent = `${data.sources.buildingCount} buildings`;
 
@@ -493,7 +648,7 @@
         else if (dz > 0) color = '#eab308';
 
         L.polygon(latlngs, { color, weight: 1, fillOpacity: b.isSelf ? 0.45 : 0.25 })
-          .bindTooltip(`${b.name}<br>Top: ${b.topHeight} mPD (${dz >= 0 ? '+' : ''}${dz.toFixed(1)}m vs roof)`)
+          .bindTooltip(`${escapeHtml(b.name)}<br>Top: ${b.topHeight} mPD (${dz >= 0 ? '+' : ''}${dz.toFixed(1)}m vs roof)`)
           .addTo(buildingLayer);
       }
 
@@ -504,7 +659,7 @@
       } else {
         tbody.innerHTML = data.topObstructions.map((o) => `
           <tr>
-            <td>${o.name}</td>
+            <td>${escapeHtml(o.name)}</td>
             <td>${o.azimuth}°</td>
             <td>${o.distance}</td>
             <td>${o.topHeight}</td>
@@ -518,7 +673,7 @@
       draw3DScene();
     }
 
-    // --- 5. Draw 360° Sun-Path & Horizon Shading Canvas ---
+    // --- 6. Draw 360° Sun-Path & Horizon Shading Canvas ---
     function drawSunPath(data) {
       const canvas = document.getElementById('sunpathCanvas');
       const ctx = canvas.getContext('2d');
@@ -619,12 +774,12 @@
       }
     }
 
-    // --- 6. Draw Monthly Bar Chart ---
+    // --- 7. Draw 2025 Monthly HKO Bright Sunshine Bar Chart ---
     function drawMonthly(data) {
       const canvas = document.getElementById('monthlyCanvas');
       const ctx = canvas.getContext('2d');
       const W = canvas.width, H = canvas.height;
-      const pad = { l: 34, r: 10, t: 14, b: 22 };
+      const pad = { l: 40, r: 10, t: 18, b: 22 };
       const plotW = W - pad.l - pad.r;
       const plotH = H - pad.t - pad.b;
 
@@ -632,34 +787,53 @@
       ctx.fillStyle = '#0b1220';
       ctx.fillRect(0, 0, W, H);
 
-      const maxH = 14;
-      const barW = plotW / 12 - 8;
+      const peakMonth = Math.max(
+        50,
+        ...(data.shading.monthly || []).map((m) => m.potentialHours || 0)
+      );
+      const maxH = Math.ceil(peakMonth / 50) * 50;
+      const barW = plotW / 12 - 10;
       ctx.font = '10px sans-serif';
 
+      // Subtle horizontal grid lines
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      [0, maxH / 2, maxH].forEach((val) => {
+        const y = pad.t + plotH - (val / maxH) * plotH;
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y);
+        ctx.lineTo(W - pad.r, y);
+        ctx.stroke();
+      });
+
       data.shading.monthly.forEach((m, idx) => {
-        const x = pad.l + idx * (plotW / 12) + 4;
+        const x = pad.l + idx * (plotW / 12) + 5;
         const hPot = (m.potentialHours / maxH) * plotH;
         const hUn = (m.unshadedHours / maxH) * plotH;
 
-        // Potential (shaded remainder in red)
+        // Baseline HKO 2025 bright sunshine (shaded portion visible in coral red)
         ctx.fillStyle = 'rgba(248, 113, 113, 0.55)';
         ctx.fillRect(x, pad.t + plotH - hPot, barW, hPot);
 
-        // Unshaded in gold
+        // Effective unshaded bright sunshine in gold
         ctx.fillStyle = '#fbbf24';
         ctx.fillRect(x, pad.t + plotH - hUn, barW, hUn);
 
+        // Compact hour value above bar
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(`${Math.round(m.unshadedHours)}`, x + 3, Math.max(11, pad.t + plotH - hPot - 3));
+
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText(m.label, x + 2, H - 6);
+        ctx.fillText(m.label, x + 3, H - 6);
       });
 
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText('14h', 4, pad.t + 6);
-      ctx.fillText('7h', 8, pad.t + plotH / 2 + 4);
-      ctx.fillText('0h', 8, pad.t + plotH);
+      ctx.fillText(`${maxH}h`, 4, pad.t + 6);
+      ctx.fillText(`${Math.round(maxH / 2)}h`, 4, pad.t + plotH / 2 + 4);
+      ctx.fillText('0h', 12, pad.t + plotH);
     }
 
-    // --- 7. Interactive 3D Isometric Extrusion & Shadow Viewer ---
+    // --- 8. Interactive 3D Isometric Extrusion & Shadow Viewer ---
     function draw3DScene() {
       const canvas = document.getElementById('scene3dCanvas');
       const ctx = canvas.getContext('2d');
@@ -679,10 +853,11 @@
       document.getElementById('timeLabel').textContent =
         `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 
+      const simYear = (currentData.shading && currentData.shading.year) || 2025;
       const pos = HKSolar.getSolarPosition(
         currentData.query.lat,
         currentData.query.lon,
-        2026,
+        simYear,
         Number(mStr),
         Number(dStr),
         hour,
@@ -829,7 +1004,8 @@
     document.getElementById('timeSlider').oninput = draw3DScene;
     document.getElementById('yawSlider').oninput = draw3DScene;
 
-    // Auto-run on initial load for Princess Alexandra School
+    // Initialize capacity preview and auto-run on initial load for Princess Alexandra School
+    updateCapacityPreview();
     runAnalysis();
   </script>
 </body>

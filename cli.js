@@ -4,7 +4,7 @@
  *
  * Examples:
  *   node cli.js --address "Hong Kong Red Cross Princess Alexandra School"
- *   node cli.js --lat 22.3064 --lon 114.2345 --radius 450 --kw 10
+ *   node cli.js --lat 22.3064 --lon 114.2345 --radius 450 --panel-watt 500 --panel-count 20
  */
 'use strict';
 
@@ -45,19 +45,23 @@ async function main() {
 
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
     console.log('Usage:');
-    console.log('  node cli.js --address "Princess Alexandra School" [--radius 400] [--kw 10]');
-    console.log('  node cli.js --lat 22.3064 --lon 114.2345 [--radius 400] [--roof-offset 1.5] [--kw 10]');
+    console.log('  node cli.js --address "Princess Alexandra School" [--radius 400] [--panel-watt 500] [--panel-count 20]');
+    console.log('  node cli.js --lat 22.3064 --lon 114.2345 [--radius 400] [--roof-offset 1.5] [--panel-watt 500] [--panel-count 20]');
     process.exit(0);
   }
+
+  const hasPanelInputs = args['panel-watt'] !== undefined || args['panel-count'] !== undefined;
 
   console.log(`Running 3D building + terrain shading analysis at (${lat}, ${lon})...`);
   const res = await analyzePoint({
     lat,
     lon,
     radius: args.radius || 400,
-    roofOffset: args['roof-offset'] || 1.5,
-    observerElevation: args.elevation || null,
-    capacityKw: args.kw || 10,
+    roofOffset: args['roof-offset'] !== undefined ? args['roof-offset'] : 1.5,
+    observerElevation: args.elevation !== undefined ? args.elevation : null,
+    panelWatt: hasPanelInputs ? (args['panel-watt'] !== undefined ? args['panel-watt'] : 500) : (args.kw === undefined ? 500 : undefined),
+    panelCount: hasPanelInputs ? (args['panel-count'] !== undefined ? args['panel-count'] : 20) : (args.kw === undefined ? 20 : undefined),
+    capacityKw: !hasPanelInputs && args.kw !== undefined ? args.kw : undefined,
   });
 
   if (args.json === 'true') {
@@ -65,25 +69,35 @@ async function main() {
     return;
   }
 
+  const panelSpecStr =
+    res.fit.panelWatt !== null && res.fit.panelCount !== null
+      ? `${res.fit.panelWatt}W × ${res.fit.panelCount} panels = ${res.fit.capacityKw} kW`
+      : `${res.fit.capacityKw} kW`;
+
   console.log('\n==============================================================');
-  console.log('  HK 3D SUN-PATH & SHADING REPORT');
+  console.log('  HK 3D SUN-PATH & SHADING REPORT (2025 HKO SUNSHINE BASELINE)');
   console.log('==============================================================');
   if (label) console.log(`  Location         : ${label}`);
   console.log(`  Coordinates      : ${res.query.lat}, ${res.query.lon}`);
-  console.log(`  Data Sources     : ${res.sources.buildings} (${res.sources.buildingCount} buildings) + ${res.sources.terrain}`);
+  console.log(`  Building/DEM     : ${res.sources.buildings} (${res.sources.buildingCount} buildings) + ${res.sources.terrain}`);
+  console.log(`  Sunshine Dataset : ${res.sources.sunshine} (${res.shading.validDays} days)`);
   console.log(`  Observer Elev.   : ${res.observerZ} mPD (${res.elevationSource}${res.containingBuilding ? ` - ${res.containingBuilding.name}` : ''})`);
   console.log(`  Sky View Factor  : ${res.svfPct}%`);
-  console.log(`  Annual Dir. Loss : ${res.shading.annualDirectLossPct}%`);
-  console.log(`  Avg Unshaded Sun : ${res.shading.avgDailyUnshadedHours} hrs/day (of ${res.shading.avgDailyPotentialHours} hrs)`);
+  console.log(`  2025 Sunshine    : ${res.shading.annualUnshadedHours} / ${res.shading.annualBaselineHours} hrs (${res.shading.annualDirectLossPct}% shading loss)`);
+  console.log(`  Avg Daily Sun    : ${res.shading.avgDailyUnshadedHours} / ${res.shading.avgDailyPotentialHours} hrs/day`);
   console.log('--------------------------------------------------------------');
-  console.log(`  Summer Solstice  : ${res.shading.keyDates.summerSolstice.unshadedHours}h unshaded (${res.shading.keyDates.summerSolstice.directLossPct}% loss)`);
-  console.log(`  Equinox          : ${res.shading.keyDates.equinox.unshadedHours}h unshaded (${res.shading.keyDates.equinox.directLossPct}% loss)`);
-  console.log(`  Winter Solstice  : ${res.shading.keyDates.winterSolstice.unshadedHours}h unshaded (${res.shading.keyDates.winterSolstice.directLossPct}% loss)`);
+  console.log(`  Summer Solstice  : ${res.shading.keyDates.summerSolstice.unshadedHours}h / ${res.shading.keyDates.summerSolstice.potentialHours}h HKO 2025 (${res.shading.keyDates.summerSolstice.directLossPct}% loss)`);
+  console.log(`  Equinox          : ${res.shading.keyDates.equinox.unshadedHours}h / ${res.shading.keyDates.equinox.potentialHours}h HKO 2025 (${res.shading.keyDates.equinox.directLossPct}% loss)`);
+  console.log(`  Winter Solstice  : ${res.shading.keyDates.winterSolstice.unshadedHours}h / ${res.shading.keyDates.winterSolstice.potentialHours}h HKO 2025 (${res.shading.keyDates.winterSolstice.directLossPct}% loss)`);
   console.log('--------------------------------------------------------------');
-  console.log(`  CLP FiT Estimate (${res.fit.capacityKw} kWp @ HK$${res.fit.fitRateHkd}/kWh):`);
-  console.log(`    Total Yield Loss : ${res.fit.totalYieldLossPct}% (direct + diffuse)`);
+  console.log(`  HK Feed-in Tariff Estimate (${panelSpecStr}):`);
+  console.log(`    Tariff Rate      : HK$${res.fit.fitRateHkd}/kWh (${res.fit.fitTierLabel}, eff. ${res.fit.fitEffectiveDate})`);
+  if (res.fit.warning) {
+    console.log(`    WARNING          : ${res.fit.warning}`);
+  }
+  console.log(`    Shading Loss     : ${res.fit.totalYieldLossPct}%`);
   console.log(`    Est. Annual kWh  : ${res.fit.shadedKwh.toLocaleString()} kWh (unshaded: ${res.fit.unshadedKwh.toLocaleString()} kWh)`);
-  console.log(`    Est. Annual FiT  : HK$${res.fit.shadedRevenueHkd.toLocaleString()}/yr`);
+  console.log(`    Est. Annual FiT  : HK$${res.fit.shadedRevenueHkd.toLocaleString()}/yr (unshaded: HK$${res.fit.unshadedRevenueHkd.toLocaleString()}/yr)`);
   console.log('--------------------------------------------------------------');
   console.log('  Top Shading Obstructions:');
   if (!res.topObstructions.length) {

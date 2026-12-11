@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const solar = require('./solar');
 
 const LAT = 22.3064;
@@ -14,23 +16,76 @@ const LON = 114.2345;
   console.log('[PASS] HK1980 Grid -> WGS84 conversion');
 }
 
-// 2. Test Solar Position in Hong Kong (Summer, Equinox, Winter noon)
+// 2. Test Solar Position in Hong Kong (Summer, Equinox, Winter noon for 2025)
 {
-  const summer = solar.getSolarPosition(LAT, LON, 2026, 6, 21, 12.4, 8);
-  const equinox = solar.getSolarPosition(LAT, LON, 2026, 3, 20, 12.5, 8);
-  const winter = solar.getSolarPosition(LAT, LON, 2026, 12, 21, 12.35, 8);
+  const summer = solar.getSolarPosition(LAT, LON, 2025, 6, 21, 12.4, 8);
+  const equinox = solar.getSolarPosition(LAT, LON, 2025, 3, 20, 12.5, 8);
+  const winter = solar.getSolarPosition(LAT, LON, 2025, 12, 21, 12.35, 8);
 
   assert(summer.altitude > 87 && summer.altitude <= 90, `Summer noon alt: ${summer.altitude}`);
   assert(equinox.altitude > 65 && equinox.altitude < 70, `Equinox noon alt: ${equinox.altitude}`);
   assert(winter.altitude > 42 && winter.altitude < 46, `Winter noon alt: ${winter.altitude}`);
   assert(winter.azimuth > 170 && winter.azimuth < 190, `Winter noon az: ${winter.azimuth}`);
   console.log(
-    `[PASS] NOAA Solar Position (Summer ${summer.altitude.toFixed(1)}°, Equinox ${equinox.altitude.toFixed(1)}°, Winter ${winter.altitude.toFixed(1)}°)`
+    `[PASS] NOAA Solar Position 2025 (Summer ${summer.altitude.toFixed(1)}°, Equinox ${equinox.altitude.toFixed(1)}°, Winter ${winter.altitude.toFixed(1)}°)`
   );
 }
 
-// 3. Test 3D Building Horizon Projection & Self-Building Exclusion
+// 3. Test HKO Daily Total Bright Sunshine CSV Parser (Data Dictionary compliance + 2025 baseline)
 {
+  const csvPath = path.join(__dirname, 'data', 'daily_KP_SUN_ALL.csv');
+  const csvText = fs.readFileSync(csvPath, 'utf8');
+  const parsed2025 = solar.parseHkoSunshineCsv(csvText, 2025);
+  const builtin2025 = solar.getDefault2025SunshineRecords();
+
+  assert.strictEqual(parsed2025.length, 365, `Expected 365 days in 2025, got ${parsed2025.length}`);
+  assert.strictEqual(builtin2025.length, 365);
+
+  const totalHours = parsed2025.reduce((sum, r) => sum + r.hours, 0);
+  assert(Math.abs(totalHours - 1992.4) < 1e-6, `Expected 1992.4 hrs in 2025, got ${totalHours}`);
+
+  for (let i = 0; i < 365; i++) {
+    assert.strictEqual(parsed2025[i].hours, builtin2025[i].hours, `Mismatch at index ${i}`);
+    assert.strictEqual(parsed2025[i].completeness, 'C');
+    assert.strictEqual(parsed2025[i].available, true);
+  }
+
+  // Test Data Dictionary special flags (UTF-8 BOM, Row 1-2 dataset name, Row 3 header, ***, #, C, footer legend)
+  const sampleCsv = [
+    '\uFEFF總日照 (小時)  - 京士柏',
+    "Total Bright Sunshine (hours) - King's Park",
+    '年/Year,月/Month,日/Day,數值/Value,數據完整性/data Completeness',
+    '2025,1,1,8.5,C',
+    '2025,1,2,3.2,#',
+    '2025,1,3,***,',
+    '',
+    '*** 沒有數據/unavailable',
+    '# 數據不完整/data incomplete',
+    'C 數據完整/data Complete',
+  ].join('\r\n');
+
+  const sampleParsed = solar.parseHkoSunshineCsv(sampleCsv, 2025);
+  assert.strictEqual(sampleParsed.length, 3);
+  assert.strictEqual(sampleParsed[0].hours, 8.5);
+  assert.strictEqual(sampleParsed[0].completeness, 'C');
+  assert.strictEqual(sampleParsed[1].hours, 3.2);
+  assert.strictEqual(sampleParsed[1].completeness, '#');
+  assert.strictEqual(sampleParsed[2].hours, null);
+  assert.strictEqual(sampleParsed[2].available, false);
+
+  console.log(`[PASS] HKO King's Park 2025 Sunshine CSV Parser (365 days, ${totalHours.toFixed(1)} hrs)`);
+}
+
+// 4. Test 3D Building Horizon Projection & 2025 Empirical Sunshine Shading
+{
+  // Unshaded open roof baseline should preserve 100% of 2025 HKO bright sunshine hours (1992.4 hrs)
+  const openAnnual = solar.analyzeAnnualShading(LAT, LON, new Array(360).fill(0));
+  assert.strictEqual(openAnnual.year, 2025);
+  assert.strictEqual(openAnnual.validDays, 365);
+  assert.strictEqual(openAnnual.annualBaselineHours, 1992.4);
+  assert.strictEqual(openAnnual.annualUnshadedHours, 1992.4);
+  assert.strictEqual(openAnnual.annualDirectLossPct, 0);
+
   const cosLat = Math.cos((LAT * Math.PI) / 180);
   const mToLat = (dy) => LAT + dy / 111320;
   const mToLon = (dx) => LON + dx / (111320 * cosLat);
@@ -77,26 +132,69 @@ const LON = 114.2345;
   assert(horizon.totalHorizon[180] > 44 && horizon.totalHorizon[180] < 46, `South horizon should be ~45°, got ${horizon.totalHorizon[180]}`);
   assert.strictEqual(horizon.totalHorizon[0], 0, 'North horizon should be 0° (self building excluded)');
 
-  const annual = solar.analyzeAnnualShading(LAT, LON, horizon.totalHorizon, 2026);
+  const annual = solar.analyzeAnnualShading(LAT, LON, horizon.totalHorizon);
   const winterNoon = annual.keyDates.winterSolstice.points.find((p) => Math.abs(p.hour - 12.33) < 0.15);
   const summerNoon = annual.keyDates.summerSolstice.points.find((p) => Math.abs(p.hour - 12.33) < 0.15);
 
   assert.strictEqual(winterNoon.shaded, true, 'Winter noon (~44.3°) should be shaded by 45° south tower');
   assert.strictEqual(summerNoon.shaded, false, 'Summer noon (~88.9°) should be unshaded');
+  assert(annual.annualUnshadedHours < annual.annualBaselineHours);
+  assert(annual.annualDirectLossPct > 0);
   console.log(
-    `[PASS] 3D Horizon & Shading (South elev ${horizon.totalHorizon[180].toFixed(1)}°, SVF ${(horizon.svf * 100).toFixed(1)}%, Annual dir loss ${annual.annualDirectLossPct}%)`
+    `[PASS] 3D Horizon & 2025 Empirical Shading (Effective ${annual.annualUnshadedHours} / ${annual.annualBaselineHours} hrs, Loss ${annual.annualDirectLossPct}%)`
   );
 }
 
-// 4. Test CLP FiT Tier & Yield Calculation
+// 5. Test Dual-Input PV Capacity & 2022-04-27 HK Feed-in Tariff Billing Rules
 {
-  const fit10 = solar.estimateFiTImpact(10, 15, 0.85);
-  const fit50 = solar.estimateFiTImpact(50, 15, 0.85);
+  // (a) <= 10 kW -> HK$4.0 / kWh (exact boundary 500W x 20 = 10 kW)
+  const openShading = solar.analyzeAnnualShading(LAT, LON, new Array(360).fill(0));
+  const fit10 = solar.estimateFiTImpact({
+    panelWatt: 500,
+    panelCount: 20,
+    shading: openShading,
+  });
+  assert.strictEqual(fit10.capacityKw, 10);
   assert.strictEqual(fit10.fitRateHkd, 4.0);
-  assert.strictEqual(fit50.fitRateHkd, 3.0);
-  assert(fit10.shadedKwh < fit10.unshadedKwh);
+  assert.strictEqual(fit10.exceedsMaxCapacity, false);
+  assert.strictEqual(fit10.unshadedKwh, 19924);
+  assert.strictEqual(fit10.shadedKwh, 19924);
+  assert.strictEqual(fit10.shadedRevenueHkd, 79696);
+
+  // (b) > 10 kW and <= 200 kW -> HK$3.0 / kWh (550W x 20 = 11 kW, and boundary 500W x 400 = 200 kW)
+  const fit11 = solar.estimateFiTImpact({ panelWatt: 550, panelCount: 20, shading: openShading });
+  const fit200 = solar.estimateFiTImpact({ panelWatt: 500, panelCount: 400, shading: openShading });
+  assert.strictEqual(fit11.capacityKw, 11);
+  assert.strictEqual(fit11.fitRateHkd, 3.0);
+  assert.strictEqual(fit200.capacityKw, 200);
+  assert.strictEqual(fit200.fitRateHkd, 3.0);
+  assert.strictEqual(fit200.exceedsMaxCapacity, false);
+
+  // (c) > 200 kW and <= 1 MW (1,000 kW) -> HK$2.5 / kWh (500W x 401 = 200.5 kW, boundary 500W x 2000 = 1000 kW)
+  const fit200_5 = solar.estimateFiTImpact({ panelWatt: 500, panelCount: 401, shading: openShading });
+  const fit1000 = solar.estimateFiTImpact({ panelWatt: 500, panelCount: 2000, shading: openShading });
+  assert.strictEqual(fit200_5.capacityKw, 200.5);
+  assert.strictEqual(fit200_5.fitRateHkd, 2.5);
+  assert.strictEqual(fit1000.capacityKw, 1000);
+  assert.strictEqual(fit1000.fitRateHkd, 2.5);
+  assert.strictEqual(fit1000.exceedsMaxCapacity, false);
+  assert.strictEqual(fit1000.warning, null);
+
+  // Over 1 MW (> 1,000 kW) -> warning flagged + HK$2.5 / kWh reference estimate
+  const fit1100 = solar.estimateFiTImpact({ panelWatt: 550, panelCount: 2000, shading: openShading });
+  assert.strictEqual(fit1100.capacityKw, 1100);
+  assert.strictEqual(fit1100.fitRateHkd, 2.5);
+  assert.strictEqual(fit1100.exceedsMaxCapacity, true);
+  assert(fit1100.warning && fit1100.warning.includes('1 MW'));
+
+  // Zero panels edge case (should not fallback to 10 kW)
+  const fitZero = solar.estimateFiTImpact({ panelWatt: 500, panelCount: 0, shading: openShading });
+  assert.strictEqual(fitZero.capacityKw, 0);
+  assert.strictEqual(fitZero.shadedKwh, 0);
+  assert.strictEqual(fitZero.shadedRevenueHkd, 0);
+
   console.log(
-    `[PASS] CLP FiT Estimator (10kWp: ${fit10.shadedKwh} kWh = HK$${fit10.shadedRevenueHkd}/yr @ $${fit10.fitRateHkd})`
+    `[PASS] Dual-Panel Capacity & 2022 FiT Rules (10kW@$${fit10.fitRateHkd}, 11kW@$${fit11.fitRateHkd}, 200kW@$${fit200.fitRateHkd}, 1MW@$${fit1000.fitRateHkd}, >1MW warning)`
   );
 }
 
