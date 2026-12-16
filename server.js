@@ -24,7 +24,12 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const CSDI_WFS_BASE =
   'https://portal.csdi.gov.hk/server/services/common/landsd_rcd_1637211194312_35158/MapServer/WFSServer';
 
+const HKO_SUNSHINE_CSV_URL =
+  'https://data.weather.gov.hk/weatherAPI/cis/csvfile/KP/ALL/daily_KP_SUN_ALL.csv';
+const LOCAL_HKO_SUNSHINE_CSV = path.join(__dirname, 'data', 'daily_KP_SUN_ALL.csv');
+
 let cachedCsdiTypeName = null;
+let cachedHkoSunshine2025 = null;
 
 // -----------------------------------------------------------------------------
 // HTTP helper (Promise-based, supports timeout & redirects)
@@ -72,6 +77,52 @@ function fetchUrl(targetUrl, options = {}) {
     if (body) req.write(body);
     req.end();
   });
+}
+
+// -----------------------------------------------------------------------------
+// 0. HKO King's Park 2025 Daily Total Bright Sunshine Dataset
+// -----------------------------------------------------------------------------
+async function fetchHkoSunshine2025() {
+  if (cachedHkoSunshine2025) return cachedHkoSunshine2025;
+
+  // Primary: official HKO Open Data CSV endpoint
+  try {
+    const { text } = await fetchUrl(HKO_SUNSHINE_CSV_URL, { timeoutMs: 10000 });
+    const records = solar.parseHkoSunshineCsv(text, 2025);
+    if (records.length >= 365) {
+      cachedHkoSunshine2025 = {
+        records,
+        source: "HKO King's Park 2025 CSV (data.weather.gov.hk)",
+      };
+      return cachedHkoSunshine2025;
+    }
+  } catch (err) {
+    console.warn('[HKO Sunshine] Live CSV fetch failed, using local snapshot:', err.message);
+  }
+
+  // Fallback 1: local CSV snapshot bundled in data/daily_KP_SUN_ALL.csv
+  try {
+    if (fs.existsSync(LOCAL_HKO_SUNSHINE_CSV)) {
+      const text = fs.readFileSync(LOCAL_HKO_SUNSHINE_CSV, 'utf8');
+      const records = solar.parseHkoSunshineCsv(text, 2025);
+      if (records.length > 0) {
+        cachedHkoSunshine2025 = {
+          records,
+          source: "HKO King's Park 2025 CSV (Local Snapshot)",
+        };
+        return cachedHkoSunshine2025;
+      }
+    }
+  } catch (err) {
+    console.warn('[HKO Sunshine] Local snapshot read failed:', err.message);
+  }
+
+  // Fallback 2: built-in 2025 HKO dataset in solar.js
+  cachedHkoSunshine2025 = {
+    records: solar.getDefault2025SunshineRecords(),
+    source: "HKO King's Park 2025 (Built-in)",
+  };
+  return cachedHkoSunshine2025;
 }
 
 // -----------------------------------------------------------------------------
@@ -332,25 +383,33 @@ async function analyzePoint(opts) {
   const lat = Number(opts.lat);
   const lon = Number(opts.lon);
   const radius = Math.min(1000, Math.max(100, Number(opts.radius) || 400));
-  const roofOffset = Number.isFinite(Number(opts.roofOffset)) ? Number(opts.roofOffset) : 1.5;
+  const roofOffset =
+    opts.roofOffset !== undefined && opts.roofOffset !== null && opts.roofOffset !== '' && Number.isFinite(Number(opts.roofOffset))
+      ? Number(opts.roofOffset)
+      : 1.5;
   const observerElevation =
     opts.observerElevation !== undefined && opts.observerElevation !== '' && opts.observerElevation !== null
       ? Number(opts.observerElevation)
       : null;
-  const capacityKw = Number(opts.capacityKw) || 10;
+  const sysSpec = solar.calculateSystemCapacityKw({
+    panelWatt: opts.panelWatt,
+    panelCount: opts.panelCount,
+    capacityKw: opts.capacityKw,
+  });
   const includeTerrain = opts.includeTerrain !== 'false' && opts.includeTerrain !== false;
 
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
     throw new Error('Valid numeric lat and lon are required.');
   }
 
-  // Fetch terrain and CSDI buildings in parallel
-  const [terrainRes, csdiRes] = await Promise.all([
+  // Fetch terrain, CSDI buildings, and HKO 2025 sunshine dataset in parallel
+  const [terrainRes, csdiRes, sunshineRes] = await Promise.all([
     includeTerrain ? fetchTerrainProfile(lat, lon) : Promise.resolve({ groundElevation: 0, terrainSamples: [], source: 'disabled' }),
     fetchCsdiBuildings(lat, lon, radius).catch((err) => {
       console.warn('[CSDI] Failed:', err.message);
       return { buildings: [], source: 'CSDI error' };
     }),
+    fetchHkoSunshine2025(),
   ]);
 
   let buildingData = csdiRes;
@@ -374,8 +433,16 @@ async function analyzePoint(opts) {
     terrainSamples: terrainRes.terrainSamples,
   });
 
-  const shading = solar.analyzeAnnualShading(lat, lon, horizon.totalHorizon, 2026);
-  const fit = solar.estimateFiTImpact(capacityKw, shading.annualDirectLossPct, horizon.svf);
+  const shading = solar.analyzeAnnualShading(lat, lon, horizon.totalHorizon, {
+    year: 2025,
+    sunshineRecords: sunshineRes.records,
+  });
+  const fit = solar.estimateFiTImpact({
+    panelWatt: sysSpec.panelWatt,
+    panelCount: sysSpec.panelCount,
+    capacityKw: sysSpec.capacityKw,
+    shading,
+  });
 
   // Send compact building list for map & 3D canvas rendering
   const buildingsForUi = horizon.localBuildings.map((b) => ({
@@ -388,11 +455,21 @@ async function analyzePoint(opts) {
   }));
 
   return {
-    query: { lat, lon, radius, roofOffset, capacityKw, includeTerrain },
+    query: {
+      lat,
+      lon,
+      radius,
+      roofOffset,
+      panelWatt: sysSpec.panelWatt,
+      panelCount: sysSpec.panelCount,
+      capacityKw: sysSpec.capacityKw,
+      includeTerrain,
+    },
     sources: {
       buildings: buildingData.source,
       buildingCount: buildingData.buildings.length,
       terrain: terrainRes.source,
+      sunshine: sunshineRes.source,
     },
     groundElevation: Math.round(terrainRes.groundElevation * 10) / 10,
     observerZ: horizon.observerZ,
@@ -448,6 +525,8 @@ function createServer() {
           radius: parsed.searchParams.get('radius'),
           roofOffset: parsed.searchParams.get('roofOffset'),
           observerElevation: parsed.searchParams.get('observerElevation'),
+          panelWatt: parsed.searchParams.get('panelWatt'),
+          panelCount: parsed.searchParams.get('panelCount'),
           capacityKw: parsed.searchParams.get('capacityKw'),
           includeTerrain: parsed.searchParams.get('includeTerrain'),
         });
@@ -462,8 +541,12 @@ function createServer() {
 
       // Serve static files from public/
       const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-      const fullPath = path.join(PUBLIC_DIR, relPath);
-      if (!fullPath.startsWith(PUBLIC_DIR) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+      const fullPath = path.resolve(PUBLIC_DIR, relPath);
+      if (
+        (fullPath !== PUBLIC_DIR && !fullPath.startsWith(PUBLIC_DIR + path.sep)) ||
+        !fs.existsSync(fullPath) ||
+        fs.statSync(fullPath).isDirectory()
+      ) {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         return res.end('Not found');
       }
@@ -486,4 +569,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { analyzePoint, searchHKLocation, createServer };
+module.exports = { analyzePoint, searchHKLocation, fetchHkoSunshine2025, createServer };
