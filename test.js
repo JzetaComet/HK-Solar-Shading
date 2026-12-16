@@ -85,6 +85,12 @@ const LON = 114.2345;
   assert.strictEqual(openAnnual.annualBaselineHours, 1992.4);
   assert.strictEqual(openAnnual.annualUnshadedHours, 1992.4);
   assert.strictEqual(openAnnual.annualDirectLossPct, 0);
+  assert(
+    Math.abs(openAnnual.annualBaselinePsh - 1211.0) <= 0.5,
+    `Expected open baseline PSH ~1211.0, got ${openAnnual.annualBaselinePsh}`
+  );
+  assert.strictEqual(openAnnual.annualEffectivePsh, openAnnual.annualBaselinePsh);
+  assert.strictEqual(openAnnual.annualPshLossPct, 0);
 
   const cosLat = Math.cos((LAT * Math.PI) / 180);
   const mToLat = (dy) => LAT + dy / 111320;
@@ -139,27 +145,32 @@ const LON = 114.2345;
   assert.strictEqual(winterNoon.shaded, true, 'Winter noon (~44.3°) should be shaded by 45° south tower');
   assert.strictEqual(summerNoon.shaded, false, 'Summer noon (~88.9°) should be unshaded');
   assert(annual.annualUnshadedHours < annual.annualBaselineHours);
+  assert(annual.annualEffectivePsh < annual.annualBaselinePsh);
   assert(annual.annualDirectLossPct > 0);
   console.log(
-    `[PASS] 3D Horizon & 2025 Empirical Shading (Effective ${annual.annualUnshadedHours} / ${annual.annualBaselineHours} hrs, Loss ${annual.annualDirectLossPct}%)`
+    `[PASS] 3D Horizon & 2025 Empirical Shading (Effective ${annual.annualUnshadedHours}h / ${annual.annualEffectivePsh} PSH, Loss ${annual.annualDirectLossPct}%)`
   );
 }
 
-// 5. Test Dual-Input PV Capacity & 2022-04-27 HK Feed-in Tariff Billing Rules
+// 5. Test Dual-Input PV Capacity & 2022-04-27 HK Feed-in Tariff Billing Rules (with PSH & PR = 0.80)
 {
   // (a) <= 10 kW -> HK$4.0 / kWh (exact boundary 500W x 20 = 10 kW)
   const openShading = solar.analyzeAnnualShading(LAT, LON, new Array(360).fill(0));
+  const expectedUnshadedKwh = Math.round(10 * openShading.rawAnnualBaselinePsh * 0.80 * 10) / 10;
+  const expectedRevenueHkd = Math.round(expectedUnshadedKwh * 4.0);
+
   const fit10 = solar.estimateFiTImpact({
     panelWatt: 500,
     panelCount: 20,
     shading: openShading,
   });
   assert.strictEqual(fit10.capacityKw, 10);
+  assert.strictEqual(fit10.performanceRatio, 0.80);
   assert.strictEqual(fit10.fitRateHkd, 4.0);
   assert.strictEqual(fit10.exceedsMaxCapacity, false);
-  assert.strictEqual(fit10.unshadedKwh, 19924);
-  assert.strictEqual(fit10.shadedKwh, 19924);
-  assert.strictEqual(fit10.shadedRevenueHkd, 79696);
+  assert.strictEqual(fit10.unshadedKwh, expectedUnshadedKwh);
+  assert.strictEqual(fit10.shadedKwh, expectedUnshadedKwh);
+  assert.strictEqual(fit10.shadedRevenueHkd, expectedRevenueHkd);
 
   // (b) > 10 kW and <= 200 kW -> HK$3.0 / kWh (550W x 20 = 11 kW, and boundary 500W x 400 = 200 kW)
   const fit11 = solar.estimateFiTImpact({ panelWatt: 550, panelCount: 20, shading: openShading });
@@ -186,6 +197,7 @@ const LON = 114.2345;
   assert.strictEqual(fit1100.fitRateHkd, 2.5);
   assert.strictEqual(fit1100.exceedsMaxCapacity, true);
   assert(fit1100.warning && fit1100.warning.includes('1 MW'));
+  assert(!/[\u4e00-\u9fff]/.test(fit1100.warning), 'FiT warning should be in English');
 
   // Zero panels edge case (should not fallback to 10 kW)
   const fitZero = solar.estimateFiTImpact({ panelWatt: 500, panelCount: 0, shading: openShading });
@@ -194,8 +206,17 @@ const LON = 114.2345;
   assert.strictEqual(fitZero.shadedRevenueHkd, 0);
 
   console.log(
-    `[PASS] Dual-Panel Capacity & 2022 FiT Rules (10kW@$${fit10.fitRateHkd}, 11kW@$${fit11.fitRateHkd}, 200kW@$${fit200.fitRateHkd}, 1MW@$${fit1000.fitRateHkd}, >1MW warning)`
+    `[PASS] Dual-Panel Capacity & 2022 FiT Rules (10kW: ${fit10.shadedKwh} kWh @ $${fit10.fitRateHkd}, 11kW@$${fit11.fitRateHkd}, 200kW@$${fit200.fitRateHkd}, 1MW@$${fit1000.fitRateHkd}, >1MW warning)`
   );
+}
+
+// 6. Verify English-only UI and STC Note in public/index.html
+{
+  const html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+  assert(!/[\u4e00-\u9fff]/.test(html), 'public/index.html should contain no Chinese characters');
+  assert(html.includes('STC'), 'public/index.html should include STC annotation on panel power input');
+  assert(html.includes('id="panelStcNote"'), 'public/index.html should include #panelStcNote');
+  console.log('[PASS] English-only UI & STC annotation verified in public/index.html');
 }
 
 console.log('\nAll unit tests passed!');

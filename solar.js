@@ -554,12 +554,37 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 5. Sun-Path & Empirical 2025 Sunshine Shading Analysis
+  // 5. Sun-Path & Empirical 2025 Sunshine Shading Analysis (PSH Integration)
   // ---------------------------------------------------------------------------
+
+  const SOLAR_CONSTANT_WM2 = 1361;
+  const WMO_BRIGHT_SUN_THRESHOLD_WM2 = 120;
+  const STC_IRRADIANCE_WM2 = 1000;
+  const DEFAULT_PERFORMANCE_RATIO = 0.80;
+
+  /**
+   * Compute clear-sky Direct Normal Irradiance (Meinel model) and plane-of-array
+   * STC irradiance weighting factor (normalized to 1,000 W/m^2) at a solar altitude.
+   */
+  function computeStepStcFactor(altitudeDeg) {
+    if (!Number.isFinite(altitudeDeg) || altitudeDeg <= 0) {
+      return { dni: 0, stcFactor: 0, isBrightCapable: false };
+    }
+    const sinAlt = Math.sin(altitudeDeg * DEG2RAD);
+    const am = 1 / Math.max(0.05, sinAlt);
+    const dni = SOLAR_CONSTANT_WM2 * Math.pow(0.7, Math.pow(am, 0.678));
+    const stcFactor = (dni * (sinAlt + 0.15)) / STC_IRRADIANCE_WM2;
+    return {
+      dni,
+      stcFactor,
+      isBrightCapable: dni >= WMO_BRIGHT_SUN_THRESHOLD_WM2,
+    };
+  }
 
   /**
    * Simulate a single day's sun path at 10-minute intervals against the 360-deg horizon,
-   * scaling the day's observed HKO bright sunshine hours by the unshaded sun-path ratio.
+   * scaling the day's observed HKO bright sunshine hours by the unshaded sun-path ratio
+   * and integrating solar-altitude irradiance into 1,000 W/m^2 STC equivalent Peak Sun Hours (PSH).
    */
   function analyzeDay(lat, lon, year, month, day, totalHorizon, stepMinutes, dayOptions) {
     const step = stepMinutes || 10;
@@ -576,6 +601,12 @@
     const points = [];
     let astroPotentialMinutes = 0;
     let astroUnshadedMinutes = 0;
+    let allDaySteps = 0;
+    let allPotStcWeight = 0;
+    let allUnshadedStcWeight = 0;
+    let brightSteps = 0;
+    let brightPotStcWeight = 0;
+    let brightUnshadedStcWeight = 0;
 
     for (let m = 5 * 60; m <= 19 * 60 + 30; m += step) {
       const hour = m / 60;
@@ -589,6 +620,21 @@
       astroPotentialMinutes += step;
       if (!shaded) {
         astroUnshadedMinutes += step;
+      }
+
+      const { stcFactor, isBrightCapable } = computeStepStcFactor(pos.altitude);
+      allDaySteps += 1;
+      allPotStcWeight += stcFactor;
+      if (!shaded) {
+        allUnshadedStcWeight += stcFactor;
+      }
+
+      if (isBrightCapable) {
+        brightSteps += 1;
+        brightPotStcWeight += stcFactor;
+        if (!shaded) {
+          brightUnshadedStcWeight += stcFactor;
+        }
       }
 
       if (includePoints) {
@@ -612,6 +658,14 @@
     const rawUnshadedHours = rawPotentialHours * unshadedRatio;
     const rawShadedHours = rawPotentialHours - rawUnshadedHours;
 
+    const stepCountForPsh = brightSteps > 0 ? brightSteps : allDaySteps;
+    const potWeightForPsh = brightSteps > 0 ? brightPotStcWeight : allPotStcWeight;
+    const unWeightForPsh = brightSteps > 0 ? brightUnshadedStcWeight : allUnshadedStcWeight;
+    const basePshFactor = stepCountForPsh > 0 ? potWeightForPsh / stepCountForPsh : 0;
+    const effectivePshFactor = stepCountForPsh > 0 ? unWeightForPsh / stepCountForPsh : 0;
+    const rawPotentialPsh = rawPotentialHours * basePshFactor;
+    const rawEffectivePsh = rawPotentialHours * effectivePshFactor;
+
     return {
       year,
       month,
@@ -622,6 +676,11 @@
       shadedHours: Math.round(rawShadedHours * 100) / 100,
       rawPotentialHours,
       rawUnshadedHours,
+      potentialPsh: Math.round(rawPotentialPsh * 100) / 100,
+      effectivePsh: Math.round(rawEffectivePsh * 100) / 100,
+      rawPotentialPsh,
+      rawEffectivePsh,
+      pshConversionFactor: Math.round(basePshFactor * 1000) / 1000,
       astroPotentialHours: Math.round((astroPotentialMinutes / 60) * 100) / 100,
       astroUnshadedHours: Math.round((astroUnshadedMinutes / 60) * 100) / 100,
       unshadedRatio,
@@ -660,11 +719,15 @@
 
     const monthBase = new Array(12).fill(0);
     const monthUnshaded = new Array(12).fill(0);
+    const monthBasePsh = new Array(12).fill(0);
+    const monthEffPsh = new Array(12).fill(0);
     const monthDays = new Array(12).fill(0);
     const dateHoursMap = new Map();
 
     let rawAnnualBaselineHours = 0;
     let rawAnnualUnshadedHours = 0;
+    let rawAnnualBaselinePsh = 0;
+    let rawAnnualEffectivePsh = 0;
     let validDays = 0;
 
     for (let i = 0; i < records.length; i++) {
@@ -684,10 +747,14 @@
       const mIdx = rec.month - 1;
       monthBase[mIdx] += dayRes.rawPotentialHours;
       monthUnshaded[mIdx] += dayRes.rawUnshadedHours;
+      monthBasePsh[mIdx] += dayRes.rawPotentialPsh;
+      monthEffPsh[mIdx] += dayRes.rawEffectivePsh;
       monthDays[mIdx] += 1;
 
       rawAnnualBaselineHours += dayRes.rawPotentialHours;
       rawAnnualUnshadedHours += dayRes.rawUnshadedHours;
+      rawAnnualBaselinePsh += dayRes.rawPotentialPsh;
+      rawAnnualEffectivePsh += dayRes.rawEffectivePsh;
       validDays += 1;
     }
 
@@ -696,6 +763,8 @@
       const baseH = monthBase[m - 1];
       const unshadedH = monthUnshaded[m - 1];
       const shadedH = baseH - unshadedH;
+      const basePsh = monthBasePsh[m - 1];
+      const effPsh = monthEffPsh[m - 1];
       const dCount = monthDays[m - 1];
       const lossPct = baseH > 0 ? Math.round((shadedH / baseH) * 1000) / 10 : 0;
 
@@ -706,6 +775,8 @@
         potentialHours: Math.round(baseH * 10) / 10,
         unshadedHours: Math.round(unshadedH * 10) / 10,
         shadedHours: Math.round(shadedH * 10) / 10,
+        potentialPsh: Math.round(basePsh * 10) / 10,
+        effectivePsh: Math.round(effPsh * 10) / 10,
         avgDailyPotentialHours: dCount > 0 ? Math.round((baseH / dCount) * 100) / 100 : 0,
         avgDailyUnshadedHours: dCount > 0 ? Math.round((unshadedH / dCount) * 100) / 100 : 0,
         directLossPct: lossPct,
@@ -730,6 +801,18 @@
           ) / 10
         : 0;
 
+    const annualPshLossPct =
+      rawAnnualBaselinePsh > 0
+        ? Math.round(
+            ((rawAnnualBaselinePsh - rawAnnualEffectivePsh) / rawAnnualBaselinePsh) * 1000
+          ) / 10
+        : 0;
+
+    const avgPshConversionFactor =
+      rawAnnualBaselineHours > 0
+        ? Math.round((rawAnnualBaselinePsh / rawAnnualBaselineHours) * 1000) / 1000
+        : 0;
+
     return {
       year: yr,
       baselineSource: "HKO King's Park 2025 Daily Total Bright Sunshine",
@@ -739,6 +822,12 @@
       annualShadedHours: Math.round((rawAnnualBaselineHours - rawAnnualUnshadedHours) * 10) / 10,
       rawAnnualBaselineHours,
       rawAnnualUnshadedHours,
+      annualBaselinePsh: Math.round(rawAnnualBaselinePsh * 10) / 10,
+      annualEffectivePsh: Math.round(rawAnnualEffectivePsh * 10) / 10,
+      rawAnnualBaselinePsh,
+      rawAnnualEffectivePsh,
+      avgPshConversionFactor,
+      annualPshLossPct,
       annualDirectLossPct,
       avgDailyPotentialHours:
         validDays > 0 ? Math.round((rawAnnualBaselineHours / validDays) * 100) / 100 : 0,
@@ -758,7 +847,7 @@
   // ---------------------------------------------------------------------------
 
   /**
-   * Compute total PV system capacity (kW) from single panel wattage (W) and panel count,
+   * Compute total PV system capacity (kW) from single panel wattage (W, STC) and panel count,
    * with fallback to direct capacityKw when panel inputs are omitted.
    */
   function calculateSystemCapacityKw(spec) {
@@ -830,19 +919,20 @@
     return {
       fitRateHkd: 2.5,
       fitTier: 'over_1mw',
-      fitTierLabel: '> 1 MW (超限參考)',
+      fitTierLabel: '> 1 MW (Over Cap Ref.)',
       exceedsMaxCapacity: true,
       warning:
-        '系統發電容量超過上網電價計劃 1 MW (1,000 kW) 上限，以下收益按 HK$2.5/kWh 估算僅供參考。',
+        'System capacity exceeds the 1 MW (1,000 kW) Feed-in Tariff scheme limit; revenue is estimated at HK$2.5/kWh for reference only.',
     };
   }
 
   /**
    * Estimate annual solar generation (kWh) and HK Feed-in Tariff (FiT) revenue
-   * directly from HKO 2025 observed bright sunshine hours (kW x effective sunshine hours).
+   * from 1,000 W/m^2 STC equivalent Peak Sun Hours (PSH) and system Performance Ratio (PR):
+   *   kWh = capacityKw * equivalentPSH * performanceRatio
    *
    * Accepts either:
-   *   estimateFiTImpact({ panelWatt, panelCount, capacityKw, shading, baselineSunshineHours, effectiveSunshineHours })
+   *   estimateFiTImpact({ panelWatt, panelCount, capacityKw, performanceRatio, shading, baselineSunshineHours, effectiveSunshineHours, baselinePsh, effectivePsh })
    * or:
    *   estimateFiTImpact(capacityOrSpec, shadingOrLossPct)
    */
@@ -850,6 +940,9 @@
     let sys;
     let baselineHours = 1992.4;
     let effectiveHours = 1992.4;
+    let baselinePsh = null;
+    let effectivePsh = null;
+    let performanceRatio = DEFAULT_PERFORMANCE_RATIO;
 
     if (
       specOrCapacity &&
@@ -857,12 +950,23 @@
       (specOrCapacity.shading ||
         specOrCapacity.baselineSunshineHours !== undefined ||
         specOrCapacity.effectiveSunshineHours !== undefined ||
+        specOrCapacity.baselinePsh !== undefined ||
+        specOrCapacity.effectivePsh !== undefined ||
         specOrCapacity.panelWatt !== undefined ||
         specOrCapacity.panelCount !== undefined ||
         specOrCapacity.capacityKw !== undefined) &&
       shadingOrLoss === undefined
     ) {
       sys = calculateSystemCapacityKw(specOrCapacity);
+      if (
+        typeof specOrCapacity.performanceRatio === 'number' &&
+        Number.isFinite(specOrCapacity.performanceRatio) &&
+        specOrCapacity.performanceRatio > 0 &&
+        specOrCapacity.performanceRatio <= 1
+      ) {
+        performanceRatio = specOrCapacity.performanceRatio;
+      }
+
       const sh = specOrCapacity.shading;
       if (typeof specOrCapacity.baselineSunshineHours === 'number') {
         baselineHours = specOrCapacity.baselineSunshineHours;
@@ -881,6 +985,22 @@
       } else {
         effectiveHours = baselineHours;
       }
+
+      if (typeof specOrCapacity.baselinePsh === 'number') {
+        baselinePsh = specOrCapacity.baselinePsh;
+      } else if (sh && typeof sh.rawAnnualBaselinePsh === 'number') {
+        baselinePsh = sh.rawAnnualBaselinePsh;
+      } else if (sh && typeof sh.annualBaselinePsh === 'number') {
+        baselinePsh = sh.annualBaselinePsh;
+      }
+
+      if (typeof specOrCapacity.effectivePsh === 'number') {
+        effectivePsh = specOrCapacity.effectivePsh;
+      } else if (sh && typeof sh.rawAnnualEffectivePsh === 'number') {
+        effectivePsh = sh.rawAnnualEffectivePsh;
+      } else if (sh && typeof sh.annualEffectivePsh === 'number') {
+        effectivePsh = sh.annualEffectivePsh;
+      }
     } else {
       sys = calculateSystemCapacityKw(specOrCapacity);
       if (shadingOrLoss && typeof shadingOrLoss === 'object') {
@@ -892,27 +1012,46 @@
           typeof shadingOrLoss.rawAnnualUnshadedHours === 'number'
             ? shadingOrLoss.rawAnnualUnshadedHours
             : shadingOrLoss.annualUnshadedHours || 0;
+        if (typeof shadingOrLoss.rawAnnualBaselinePsh === 'number') {
+          baselinePsh = shadingOrLoss.rawAnnualBaselinePsh;
+        } else if (typeof shadingOrLoss.annualBaselinePsh === 'number') {
+          baselinePsh = shadingOrLoss.annualBaselinePsh;
+        }
+        if (typeof shadingOrLoss.rawAnnualEffectivePsh === 'number') {
+          effectivePsh = shadingOrLoss.rawAnnualEffectivePsh;
+        } else if (typeof shadingOrLoss.annualEffectivePsh === 'number') {
+          effectivePsh = shadingOrLoss.annualEffectivePsh;
+        }
       } else if (typeof shadingOrLoss === 'number' && Number.isFinite(shadingOrLoss)) {
         const lossRatio = Math.max(0, Math.min(1, shadingOrLoss / 100));
         effectiveHours = baselineHours * (1 - lossRatio);
       }
     }
 
+    if (baselinePsh === null) {
+      baselinePsh = baselineHours * 0.6078;
+    }
+    if (effectivePsh === null) {
+      effectivePsh =
+        baselineHours > 0 ? baselinePsh * (effectiveHours / baselineHours) : 0;
+    }
+
     const cap = sys.capacityKw;
     const fitInfo = getFiTRate(cap);
 
     const totalYieldLossPct =
-      baselineHours > 0
-        ? Math.round(((baselineHours - effectiveHours) / baselineHours) * 1000) / 10
+      baselinePsh > 0
+        ? Math.round(((baselinePsh - effectivePsh) / baselinePsh) * 1000) / 10
         : 0;
 
-    const unshadedKwh = Math.round(cap * baselineHours * 10) / 10;
-    const shadedKwh = Math.round(cap * effectiveHours * 10) / 10;
+    const unshadedKwh = Math.round(cap * baselinePsh * performanceRatio * 10) / 10;
+    const shadedKwh = Math.round(cap * effectivePsh * performanceRatio * 10) / 10;
 
     return {
       panelWatt: sys.panelWatt,
       panelCount: sys.panelCount,
       capacityKw: cap,
+      performanceRatio,
       fitRateHkd: fitInfo.fitRateHkd,
       fitTier: fitInfo.fitTier,
       fitTierLabel: fitInfo.fitTierLabel,
@@ -921,6 +1060,8 @@
       warning: fitInfo.warning,
       baselineSunshineHours: Math.round(baselineHours * 10) / 10,
       effectiveSunshineHours: Math.round(effectiveHours * 10) / 10,
+      baselinePsh: Math.round(baselinePsh * 10) / 10,
+      effectivePsh: Math.round(effectivePsh * 10) / 10,
       totalYieldLossPct,
       unshadedKwh,
       shadedKwh,
@@ -937,6 +1078,8 @@
     computeHorizonProfile,
     getDefault2025SunshineRecords,
     parseHkoSunshineCsv,
+    DEFAULT_PERFORMANCE_RATIO,
+    computeStepStcFactor,
     analyzeDay,
     analyzeAnnualShading,
     calculateSystemCapacityKw,

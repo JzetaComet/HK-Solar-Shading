@@ -84,6 +84,7 @@ async function main() {
   console.log(`  Observer Elev.   : ${res.observerZ} mPD (${res.elevationSource}${res.containingBuilding ? ` - ${res.containingBuilding.name}` : ''})`);
   console.log(`  Sky View Factor  : ${res.svfPct}%`);
   console.log(`  2025 Sunshine    : ${res.shading.annualUnshadedHours} / ${res.shading.annualBaselineHours} hrs (${res.shading.annualDirectLossPct}% shading loss)`);
+  console.log(`  Eq. STC PSH      : ${res.shading.annualEffectivePsh} / ${res.shading.annualBaselinePsh} hrs @ 1,000 W/m² (${res.shading.annualPshLossPct}% irradiance loss)`);
   console.log(`  Avg Daily Sun    : ${res.shading.avgDailyUnshadedHours} / ${res.shading.avgDailyPotentialHours} hrs/day`);
   console.log('--------------------------------------------------------------');
   console.log(`  Summer Solstice  : ${res.shading.keyDates.summerSolstice.unshadedHours}h / ${res.shading.keyDates.summerSolstice.potentialHours}h HKO 2025 (${res.shading.keyDates.summerSolstice.directLossPct}% loss)`);
@@ -92,6 +93,7 @@ async function main() {
   console.log('--------------------------------------------------------------');
   console.log(`  HK Feed-in Tariff Estimate (${panelSpecStr}):`);
   console.log(`    Tariff Rate      : HK$${res.fit.fitRateHkd}/kWh (${res.fit.fitTierLabel}, eff. ${res.fit.fitEffectiveDate})`);
+  console.log(`    System PR        : ${Math.round((res.fit.performanceRatio || 0.8) * 100)}% (temp/inverter/wiring losses)`);
   if (res.fit.warning) {
     console.log(`    WARNING          : ${res.fit.warning}`);
   }

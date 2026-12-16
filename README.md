@@ -12,9 +12,9 @@ Built for rapid rooftop solar PV pre-feasibility screening in Hong Kong.
 - **Surrounding Hillside / Terrain Horizon:** Samples 30m DEM elevation rings via the **Open-Meteo Elevation API** to capture Hong Kong's hilly topography (slopes, ridges, and restored landfills).
 - **Hong Kong Address Search:** Uses the **Lands Department Location Search API** (English & Traditional/Simplified Chinese, with built-in HK1980 Grid → WGS84 conversion) plus Nominatim fallback.
 - **360° Sun-Path & Horizon Diagram:** Plots Summer Solstice, Equinox, and Winter Solstice sun paths (HKT / UTC+8) against the 360° building + terrain skyline, highlighting shaded vs. unshaded segments.
-- **HKO 2025 Observed Sunshine Baseline:** Uses the Hong Kong Observatory **King's Park 2025 Daily Total Bright Sunshine Hours** dataset (`daily_KP_SUN_ALL.csv`, 365 days, `1,992.4` hours) rather than theoretical clear-sky / empirical yield constants.
+- **HKO 2025 Observed Sunshine & Equivalent PSH Integration:** Uses the Hong Kong Observatory **King's Park 2025 Daily Total Bright Sunshine Hours** dataset (`daily_KP_SUN_ALL.csv`, 365 days, `1,992.4` hours) and integrates solar-altitude / air-mass irradiance to convert observed sunshine hours into **1,000 W/m² STC equivalent Peak Sun Hours (PSH)** (~`1,211` unshaded PSH).
 - **Interactive 3D Building Extrusion & Live Shadow Viewer:** Inspect surrounding buildings in 3D with date, time-of-day, and camera yaw sliders.
-- **Dual-Input PV Sizing & HK Feed-in Tariff (FiT) Estimator:** Configure **single solar panel power (`W`)** and **panel count** to compute total capacity and annual FiT revenue under the 27 April 2022 Hong Kong Feed-in Tariff rules (`HK$4/kWh` for `≤10 kW`, `HK$3/kWh` for `>10–200 kW`, `HK$2.5/kWh` for `>200 kW–1 MW`, with an automatic cap warning if `>1 MW`).
+- **Dual-Input PV Sizing (STC) & HK Feed-in Tariff (FiT) Estimator:** Configure **single panel rated power (`W`, STC)** and **panel count** to compute total capacity, annual generation (`kW × eq. PSH × 80% PR`), and annual FiT revenue under the 27 April 2022 Hong Kong Feed-in Tariff rules (`HK$4/kWh` for `≤10 kW`, `HK$3/kWh` for `>10–200 kW`, `HK$2.5/kWh` for `>200 kW–1 MW`, with an automatic cap warning if `>1 MW`).
 - **Zero External Packages:** Runs directly on Node.js 18+ using only built-in modules (`http`, `https`, `fs`, `path`, `url`).
 
 ---
@@ -40,7 +40,7 @@ Open **`http://localhost:3456`** in your browser.
 From the dashboard you can:
 1. Search any Hong Kong school, building, or address (or pick a quick preset).
 2. Click anywhere on the map to move the target pin and re-run the analysis.
-3. Enter **single panel power (`W`)** and **panel count** (replaces single kWp input), plus search radius (`100–1000 m`), PV mounting height above roof (`+m`), and manual elevation override (`mPD`).
+3. Enter **single panel power (`W`, STC)** and **panel count** (replaces single kWp input), plus search radius (`100–1000 m`), PV mounting height above roof (`+m`), and manual elevation override (`mPD`).
 4. Scrub the date/time sliders in the 3D Shadow Viewer to check sunlit vs. shaded status at any hour.
 
 ### 2. Command-Line Interface (CLI)

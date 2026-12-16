@@ -154,6 +154,11 @@
       padding: 7px 9px;
       display: none;
     }
+    .input-note {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
 
     main {
       flex: 1;
@@ -278,16 +283,17 @@
     <div class="pv-config-box">
       <div class="row">
         <div>
-          <label for="panelWattInput">单块板功率 (W)</label>
+          <label for="panelWattInput">Panel Power (W, STC)</label>
           <input id="panelWattInput" type="number" min="1" step="any" value="500" />
         </div>
         <div>
-          <label for="panelCountInput">太阳能板个数</label>
+          <label for="panelCountInput">Panel Count</label>
           <input id="panelCountInput" type="number" min="1" step="1" value="20" />
         </div>
       </div>
+      <div class="input-note" id="panelStcNote">Note: Enter single panel rated peak power (Wp) under Standard Test Conditions (STC: 1,000 W/m², 25°C, AM1.5).</div>
       <div class="capacity-summary">
-        <span>系统总容量: <strong id="calcCapacityLabel">10 kW</strong></span>
+        <span>System Capacity: <strong id="calcCapacityLabel">10 kW</strong></span>
         <span class="tier-tag" id="calcFitBadge">HK$4/kWh (≤ 10 kW)</span>
       </div>
       <div id="sidebarFitWarning" class="warning-note"></div>
@@ -341,10 +347,10 @@
       <div class="kpi">
         <div class="k-label">Est. Annual Yield</div>
         <div class="k-val" id="kpiKwh">—</div>
-        <div class="k-sub" id="kpiYieldLoss">2025 sunshine baseline</div>
+        <div class="k-sub" id="kpiYieldLoss">2025 eq. PSH · PR 80%</div>
       </div>
       <div class="kpi">
-        <div class="k-label">上网电价收益 / Yr</div>
+        <div class="k-label">Est. FiT Revenue / Yr</div>
         <div class="k-val" id="kpiFit">—</div>
         <div class="k-sub" id="kpiFitSub">@ HK$4/kWh</div>
       </div>
@@ -468,7 +474,7 @@
     function renderFitKpisAndWarnings(fit) {
       document.getElementById('kpiKwh').textContent = `${fit.shadedKwh.toLocaleString()} kWh`;
       document.getElementById('kpiYieldLoss').textContent =
-        `无遮挡 ${fit.unshadedKwh.toLocaleString()} kWh (${fit.effectiveSunshineHours}h 有效日照)`;
+        `Unshaded: ${fit.unshadedKwh.toLocaleString()} kWh (${fit.effectivePsh} eq. PSH · PR ${Math.round((fit.performanceRatio || 0.8) * 100)}%)`;
 
       document.getElementById('kpiFit').textContent = `HK$${fit.shadedRevenueHkd.toLocaleString()}`;
       const specText =
@@ -626,7 +632,7 @@
       document.getElementById('kpiSvf').textContent = `${data.svfPct}%`;
       document.getElementById('kpiDirLoss').textContent = `${data.shading.annualDirectLossPct}%`;
       document.getElementById('kpiHoursSub').textContent =
-        `${data.shading.annualUnshadedHours} / ${data.shading.annualBaselineHours} hrs (avg ${data.shading.avgDailyUnshadedHours}h/d)`;
+        `${data.shading.annualUnshadedHours} / ${data.shading.annualBaselineHours} hrs (${data.shading.annualEffectivePsh} PSH)`;
 
       renderFitKpisAndWarnings(data.fit);
 
